@@ -2,6 +2,7 @@ APP_NAME := traffic-app
 BIN_DIR  := bin
 CMD_PATH := ./cmd/app
 COVER_OUT := coverage.out
+COVER_HTML := coverage.html
 
 .DEFAULT_GOAL := build
 .PHONY: fmt vet lint build run test race cover bench fuzz clean
@@ -31,6 +32,7 @@ race:
 cover:
 	go test -v -race -coverprofile=$(COVER_OUT) ./...
 	go tool cover -func=$(COVER_OUT)
+	go tool cover -html=$(COVER_OUT) -o $(COVER_HTML)
 
 bench:
 	go test -bench=. -benchmem ./...
@@ -39,4 +41,4 @@ fuzz:
 	go test -fuzz=Fuzz -fuzztime=10s ./internal/storage/binary/...
 
 clean:
-	rm -rf $(BIN_DIR) $(COVER_OUT)
+	rm -rf $(BIN_DIR) $(COVER_OUT) $(COVER_HTML)
