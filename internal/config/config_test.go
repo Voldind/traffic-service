@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,10 +56,63 @@ func TestLoadFromEnvAndFlags(t *testing.T) {
 	}
 }
 
-func TestLoadValidationErrors(t *testing.T) {
-	t.Setenv("APP_WORKERS", "0")
+func TestLoadErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		env         map[string]string
+		args        []string
+		wantErrPart string
+	}{
+		{
+			name:        "invalid APP_WORKERS",
+			env:         map[string]string{"APP_WORKERS": "abc"},
+			wantErrPart: "invalid APP_WORKERS",
+		},
+		{
+			name:        "invalid APP_BACKUP_INTERVAL",
+			env:         map[string]string{"APP_BACKUP_INTERVAL": "not-a-duration"},
+			wantErrPart: "invalid APP_BACKUP_INTERVAL",
+		},
+		{
+			name:        "unknown flag",
+			args:        []string{"-unknown-flag"},
+			wantErrPart: "parse flags",
+		},
+		{
+			name:        "empty port via flag",
+			args:        []string{"-port", ""},
+			wantErrPart: "port must not be empty",
+		},
+		{
+			name:        "empty data-dir via flag",
+			args:        []string{"-data-dir", ""},
+			wantErrPart: "data-dir must not be empty",
+		},
+		{
+			name:        "zero workers",
+			env:         map[string]string{"APP_WORKERS": "0"},
+			wantErrPart: "workers must be greater than zero",
+		},
+		{
+			name:        "non-positive backup-interval",
+			env:         map[string]string{"APP_BACKUP_INTERVAL": "-5s"},
+			wantErrPart: "backup-interval must be greater than zero",
+		},
+	}
 
-	if _, err := Load(nil); err == nil {
-		t.Fatal("expected error for zero workers, got nil")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+
+			_, err := Load(tc.args)
+			if err == nil {
+				t.Fatalf("expected error containing %q, got nil", tc.wantErrPart)
+			}
+			if !strings.Contains(err.Error(), tc.wantErrPart) {
+				t.Errorf("error = %q, want substring %q", err.Error(), tc.wantErrPart)
+			}
+		})
 	}
 }
