@@ -1,0 +1,36 @@
+{{define "content"}}
+<h1>Редактирование записи</h1>
+<section class="card">
+    <form method="POST" action="/traffic/edit/{{.Data.Record.ID}}" class="form-stack">
+        <div class="form-row">
+            <label>Тип потребителя
+                <select name="type" required>
+                    <option value="individual" {{if eq .Data.Record.Type 1}}selected{{end}}>Физ. лицо</option>
+                    <option value="legal" {{if eq .Data.Record.Type 2}}selected{{end}}>Юр. лицо</option>
+                </select>
+            </label>
+            <label>Ф. И. О. / Наименование предприятия
+                <input type="text" name="name" value="{{.Data.Record.Name}}" required>
+            </label>
+            <label>Адрес
+                <input type="text" name="address" value="{{.Data.Record.Address}}" required>
+            </label>
+            <label>Год
+                <input type="number" name="year" value="{{.Data.Record.Year}}" min="1970" max="2100" required>
+            </label>
+        </div>
+        <div class="months-grid">
+            {{$traffic := .Data.Record.MonthlyTraffic}}
+            {{range $i, $m := .Data.Months}}
+            <label>{{$m}} (Гб)
+                <input type="number" step="0.01" min="0" name="m{{add1 $i}}" value="{{index $traffic $i}}">
+            </label>
+            {{end}}
+        </div>
+        <div class="actions">
+            <button type="submit" class="btn btn-primary">Сохранить</button>
+            <a href="/traffic" class="btn btn-outline">Отмена</a>
+        </div>
+    </form>
+</section>
+{{end}}

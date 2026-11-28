@@ -1,0 +1,148 @@
+{{define "content"}}
+<div class="page-header">
+    <h1>Трафик</h1>
+    <form method="POST" action="/traffic/init"
+        onsubmit="return confirm('Пересоздать пустой файл traffic.bin? Все текущие записи будут удалены.');">
+        <button type="submit" class="btn btn-danger">Отчистить данные</button>
+    </form>
+</div>
+
+<section class="card">
+    <h2>Фильтрация и сортировка</h2>
+    <form method="GET" action="/traffic" class="filter-bar">
+        <select name="type">
+            <option value="" {{if eq .Data.FilterType "" }}selected{{end}}>Все типы</option>
+            <option value="individual" {{if eq .Data.FilterType "individual" }}selected{{end}}>Физ. лица</option>
+            <option value="legal" {{if eq .Data.FilterType "legal" }}selected{{end}}>Юр. лица</option>
+        </select>
+        <input type="text" name="q" value="{{.Data.Query}}" placeholder="Поиск по Ф. И. О., компании или адресу">
+        <select name="sort">
+            <option value="name" {{if eq .Data.SortBy "name" }}selected{{end}}>Сортировка: Имя</option>
+            <option value="type" {{if eq .Data.SortBy "type" }}selected{{end}}>Сортировка: Тип</option>
+            <option value="total" {{if eq .Data.SortBy "total" }}selected{{end}}>Сортировка: Годовой трафик</option>
+            <option value="address" {{if eq .Data.SortBy "address" }}selected{{end}}>Сортировка: Адрес</option>
+        </select>
+        <label class="checkbox-label">
+            <input type="checkbox" name="desc" value="1" {{if .Data.Desc}}checked{{end}}> По убыванию
+        </label>
+        <button type="submit" class="btn btn-primary">Применить</button>
+        <a href="/traffic" class="btn btn-outline">Сбросить</a>
+    </form>
+</section>
+
+<section class="card">
+    <h2>Список клиентов ({{len .Data.Records}})</h2>
+    {{if .Data.Records}}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Тип</th>
+                    <th>Ф. И. О. / Предприятие</th>
+                    <th>Адрес</th>
+                    <th>Год</th>
+                    <th>За год (Гб)</th>
+                    <th>Средн./мес.</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Data.Records}}
+                <tr>
+                    <td><span class="badge">{{.Type.String}}</span></td>
+                    <td>{{.Name}}</td>
+                    <td>{{.Address}}</td>
+                    <td>{{.Year}}</td>
+                    <td><strong>{{formatGB .TotalTraffic}}</strong></td>
+                    <td>{{formatGB .AverageTraffic}}</td>
+                    <td class="actions">
+                        <a href="/traffic/edit/{{.ID}}" class="btn btn-sm btn-outline">Изменить</a>
+                        <form method="POST" action="/traffic/delete/{{.ID}}" class="inline-form"
+                            onsubmit="return confirm('Удалить запись «{{.Name}}»?');">
+                            <button type="submit" class="btn btn-sm btn-danger">Удалить</button>
+                        </form>
+                    </td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    {{else}}
+    <p class="muted">Файл пуст или по заданному фильтру записей не найдено.</p>
+    {{end}}
+</section>
+
+<section class="card">
+    <h2>Добавить запись</h2>
+    <form method="POST" action="/traffic/add" class="form-stack">
+        <div class="form-row">
+            <label>Тип потребителя
+                <select name="type" required>
+                    <option value="individual">Физ. лицо</option>
+                    <option value="legal">Юр. лицо</option>
+                </select>
+            </label>
+            <label>Ф. И. О. / Наименование предприятия
+                <input type="text" name="name" required placeholder="Иванов И. И. или ООО Вектор">
+            </label>
+            <label>Адрес
+                <input type="text" name="address" required placeholder="ул. Ленина, 10">
+            </label>
+            <label>Год
+                <input type="number" name="year" value="2025" min="1970" max="2100" required>
+            </label>
+        </div>
+        <div class="months-grid">
+            {{range $i, $m := .Data.Months}}
+            <label>{{$m}} (Гб)
+                <input type="number" step="0.01" min="0" name="m{{add1 $i}}" value="0">
+            </label>
+            {{end}}
+        </div>
+        <button type="submit" class="btn btn-primary">Добавить запись</button>
+    </form>
+</section>
+
+<div class="two-col">
+    <section class="card">
+        <h2>Удалить предприятия</h2>
+        <form method="POST" action="/traffic/delete-companies" class="form-stack">
+            <label>Наименования юр. лиц (через запятую или с новой строки)
+                <textarea name="companies" rows="3" required placeholder="ООО Вектор, ЗАО Сибирь"></textarea>
+            </label>
+            <button type="submit" class="btn btn-danger">Удалить указанные предприятия</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Удалить физических лиц</h2>
+        <form method="POST" action="/traffic/delete-individuals" class="form-stack">
+            <label>Ф. И. О. физ. лиц (через запятую или с новой строки)
+                <textarea name="individuals" rows="3" required placeholder="Иванов И. И., Петров П. П."></textarea>
+            </label>
+            <button type="submit" class="btn btn-danger">Удалить указанных физ. лиц</button>
+        </form>
+    </section>
+</div>
+
+<section class="card">
+    <h2>Смена адреса по типу потребителя</h2>
+    <form method="POST" action="/traffic/update-addresses" class="form-stack">
+        <div class="form-row">
+            <label>Тип потребителя
+                <select name="consumer_type" required>
+                    <option value="individual">Физ. лица</option>
+                    <option value="legal">Юр. лица</option>
+                </select>
+            </label>
+            <label>Новый адрес для всех потребителей выбранного типа
+                <input type="text" name="new_address" required placeholder="пр. Карла Маркса, 20">
+            </label>
+        </div>
+        <div>
+            <button type="submit" class="btn btn-primary">Обновить адреса</button>
+        </div>
+    </form>
+</section>
+</div>
+{{end}}

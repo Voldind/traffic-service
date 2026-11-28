@@ -157,46 +157,6 @@ func (s *TrafficService) UpdateRecord(id string, input CreateTrafficInput) (doma
 	return updated, nil
 }
 
-// DeleteCompanies (Операция №7) удаляет записи указанных предприятий (юр. лиц) по списку наименований.
-// Возвращает количество удалённых записей.
-func (s *TrafficService) DeleteCompanies(companyNames []string) (int, error) {
-	targets := make(map[string]struct{}, len(companyNames))
-	for _, name := range companyNames {
-		normalized := strings.ToLower(strings.TrimSpace(name))
-		if normalized != "" {
-			targets[normalized] = struct{}{}
-		}
-	}
-	if len(targets) == 0 {
-		return 0, fmt.Errorf("%w: company names list must not be empty", domain.ErrInvalidInput)
-	}
-
-	records, err := s.repo.GetAll()
-	if err != nil {
-		return 0, fmt.Errorf("load records: %w", err)
-	}
-
-	remaining := collections.Filter(records, func(rec domain.TrafficRecord) bool {
-		if rec.Type != domain.ConsumerLegal {
-			return true
-		}
-		_, shouldDelete := targets[strings.ToLower(strings.TrimSpace(rec.Name))]
-		return !shouldDelete
-	})
-
-	removed := len(records) - len(remaining)
-	if removed == 0 {
-		return 0, nil
-	}
-
-	if err := s.repo.ReplaceAll(remaining); err != nil {
-		return 0, fmt.Errorf("save records after deletion: %w", err)
-	}
-
-	s.cache.InvalidateAll()
-	return removed, nil
-}
-
 // UpdateAddressesByType (Операция №8) массово изменяет адрес всех потребителей заданного типа.
 // Возвращает количество обновлённых записей.
 func (s *TrafficService) UpdateAddressesByType(consumerType domain.ConsumerType, newAddress string) (int, error) {
@@ -247,4 +207,66 @@ func (s *TrafficService) loadAllCached() ([]domain.TrafficRecord, error) {
 
 	s.cache.Set(allRecordsCacheKey, records)
 	return records, nil
+}
+
+// DeleteRecord удаляет одну запись (физ. или юр. лица) по её идентификатору.
+func (s *TrafficService) DeleteRecord(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("%w: record id must not be empty", domain.ErrInvalidInput)
+	}
+	if err := s.repo.Delete(id); err != nil {
+		return fmt.Errorf("delete traffic record: %w", err)
+	}
+	s.cache.InvalidateAll()
+	return nil
+}
+
+// DeleteCompanies удаляет записи указанных предприятий (юр. лиц) по списку наименований.
+// Возвращает количество удалённых записей.
+func (s *TrafficService) DeleteCompanies(companyNames []string) (int, error) {
+	return s.deleteByTypeAndNames(domain.ConsumerLegal, companyNames)
+}
+
+// DeleteIndividuals удаляет записи указанных физических лиц по списку Ф. И. О.
+// Возвращает количество удалённых записей.
+func (s *TrafficService) DeleteIndividuals(fullNames []string) (int, error) {
+	return s.deleteByTypeAndNames(domain.ConsumerIndividual, fullNames)
+}
+
+func (s *TrafficService) deleteByTypeAndNames(consumerType domain.ConsumerType, names []string) (int, error) {
+	targets := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		normalized := strings.ToLower(strings.TrimSpace(name))
+		if normalized != "" {
+			targets[normalized] = struct{}{}
+		}
+	}
+	if len(targets) == 0 {
+		return 0, fmt.Errorf("%w: names list must not be empty", domain.ErrInvalidInput)
+	}
+
+	records, err := s.repo.GetAll()
+	if err != nil {
+		return 0, fmt.Errorf("load records: %w", err)
+	}
+
+	remaining := collections.Filter(records, func(rec domain.TrafficRecord) bool {
+		if rec.Type != consumerType {
+			return true
+		}
+		_, shouldDelete := targets[strings.ToLower(strings.TrimSpace(rec.Name))]
+		return !shouldDelete
+	})
+
+	removed := len(records) - len(remaining)
+	if removed == 0 {
+		return 0, nil
+	}
+
+	if err := s.repo.ReplaceAll(remaining); err != nil {
+		return 0, fmt.Errorf("save records after deletion: %w", err)
+	}
+
+	s.cache.InvalidateAll()
+	return removed, nil
 }

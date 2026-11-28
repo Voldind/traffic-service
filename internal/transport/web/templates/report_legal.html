@@ -1,0 +1,30 @@
+{{define "content"}}
+<h1>Отчёт потребления трафика юридических лиц</h1>
+
+<section class="card">
+    {{if .Data}}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Наименование предприятия</th>
+                    <th>Адрес</th>
+                    <th>Трафик за год (Гб)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Data}}
+                <tr>
+                    <td>{{.CompanyName}}</td>
+                    <td>{{.Address}}</td>
+                    <td><strong>{{formatGB .AnnualGB}}</strong></td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    {{else}}
+        <p class="muted">Юридических лиц пока нет.</p>
+    {{end}}
+</section>
+{{end}}

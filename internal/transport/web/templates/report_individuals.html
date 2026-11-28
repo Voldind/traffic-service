@@ -1,0 +1,32 @@
+{{define "content"}}
+<h1>Отчёт потребления трафика физических лиц</h1>
+
+<section class="card">
+    {{if .Data}}
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Ф. И. О. физического лица</th>
+                    <th>Общий трафик за год (Гб)</th>
+                    <th>Среднемесячный (Гб)</th>
+                    <th>Пиковый месяц</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{range .Data}}
+                <tr>
+                    <td>{{.FullName}}</td>
+                    <td><strong>{{formatGB .TotalGB}}</strong></td>
+                    <td>{{formatGB .AverageGB}}</td>
+                    <td>{{monthName .PeakMonth}}</td>
+                </tr>
+                {{end}}
+            </tbody>
+        </table>
+    </div>
+    {{else}}
+        <p class="muted">Отчётный файл ещё не сформирован или не содержит физических лиц.</p>
+    {{end}}
+</section>
+{{end}}
