@@ -1,17 +1,30 @@
-// Package domain содержит доменные сущности, бизнес-правила и ошибки предметной области.
 package domain
 
-import "errors"
-
-var (
-	// ErrNotFound возвращается, когда запрашиваемая сущность не найдена.
-	ErrNotFound = errors.New("record not found")
-	// ErrInvalidInput возвращается при нарушении доменных инвариантов или некорректных входных данных.
-	ErrInvalidInput = errors.New("invalid input")
-	// ErrCorruptedFile возвращается при повреждении бинарного файла или несовпадении контрольной суммы.
-	ErrCorruptedFile = errors.New("corrupted binary file")
-	// ErrUnauthorized возвращается при отсутствии или невалидности аутентификации.
-	ErrUnauthorized = errors.New("unauthorized")
-	// ErrDuplicateName возвращается при попытке создать запись с уже существующим уникальным именем/логином.
-	ErrDuplicateName = errors.New("duplicate name")
+import (
+	"errors"
+	"fmt"
 )
+
+// Базовые sentinel-ошибки домена.
+var (
+	ErrNotFound     = errors.New("resource not found")
+	ErrConflict     = errors.New("resource conflict")
+	ErrInvalidInput = errors.New("invalid input")
+	ErrUnauthorized = errors.New("unauthorized")
+	ErrForbidden    = errors.New("forbidden")
+)
+
+// ValidationError описывает нарушение инварианта конкретного поля сущности.
+type ValidationError struct {
+	Field   string
+	Message string
+}
+
+func (e ValidationError) Error() string {
+	return fmt.Sprintf("validation error on field %q: %s", e.Field, e.Message)
+}
+
+// Unwrap связывает ValidationError с sentinel-ошибкой ErrInvalidInput для errors.Is.
+func (e ValidationError) Unwrap() error {
+	return ErrInvalidInput
+}

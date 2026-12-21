@@ -1,0 +1,51 @@
+version: "2"
+
+run:
+  timeout: 3m
+  tests: true
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - errorlint     # контроль обёртки ошибок (%w) и проверок через errors.Is / errors.As
+    - gosec         # базовый аудит безопасности (SQL-конкатенация, слабая криптография и т.п.)
+    - revive        # стиль и проверка package-comments
+    - gocritic      # частые баги и неидиоматичные конструкции Go
+    - bodyclose     # проверка закрытия HTTP response.Body
+    - sqlclosecheck # проверка закрытия rows/stmt
+    - noctx         # запрет HTTP-запросов без context.Context
+    - misspell      # опечатки в комментариях и строках
+
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # не требуем ручной перестановки полей структур ради экономии байтов
+        - shadow         # избегаем ложных срабатываний на привычное переиспользование err
+    revive:
+      rules:
+        - name: package-comments
+        - name: var-naming
+        - name: error-return
+        - name: error-strings
+        - name: context-as-argument
+        - name: context-keys-type
+    gosec:
+      excludes:
+        - G104 # необработанные ошибки уже проверяет errcheck
+
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - errcheck
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - traffic-service

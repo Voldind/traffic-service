@@ -1,5 +1,7 @@
-data/
+.env
 bin/
 coverage.out
 coverage.html
-.vscode
+*.test
+*.out
+.vscode/

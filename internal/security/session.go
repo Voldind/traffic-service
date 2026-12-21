@@ -4,129 +4,147 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
-	"traffic-coursework/internal/domain"
+	"github.com/google/uuid"
+
+	"traffic-service/internal/domain"
 )
 
 const (
-	defaultSessionTTL = 24 * time.Hour
-	tokenByteLength   = 32
+	// SessionCookieName — имя HTTP-куки для сессии веб-панели.
+	SessionCookieName = "traffic_session"
+	sessionTokenBytes = 32
 )
 
-// Session описывает активную пользовательскую сессию.
+// Session хранит данные активной сессии пользователя.
 type Session struct {
 	Token     string
-	UserID    string
+	UserID    uuid.UUID
 	Username  string
-	Role      domain.Role
+	Role      domain.UserRole
 	ExpiresAt time.Time
 }
 
-// IsExpired возвращает true, если срок действия сессии истёк на момент now.
-func (s Session) IsExpired(now time.Time) bool {
-	return !now.Before(s.ExpiresAt)
-}
-
-// SessionManager управляет активными сессиями пользователей в памяти.
+// SessionManager управляет серверными сессиями в памяти с защитой от гонок данных.
 type SessionManager struct {
-	mu       sync.RWMutex
-	sessions map[string]Session
-	ttl      time.Duration
+	mu           sync.RWMutex
+	sessions     map[string]Session
+	ttl          time.Duration
+	secureCookie bool
+	now          func() time.Time
 }
 
-// NewSessionManager создаёт новый потокобезопасный менеджер сессий с заданным TTL.
-func NewSessionManager(ttl time.Duration) *SessionManager {
-	if ttl <= 0 {
-		ttl = defaultSessionTTL
-	}
+// NewSessionManager создаёт менеджер сессий с заданным временем жизни.
+func NewSessionManager(ttl time.Duration, secureCookie bool) *SessionManager {
 	return &SessionManager{
-		sessions: make(map[string]Session),
-		ttl:      ttl,
+		sessions:     make(map[string]Session),
+		ttl:          ttl,
+		secureCookie: secureCookie,
+		now:          time.Now,
 	}
 }
 
-// Create генерирует новый криптостойкий токен и сохраняет сессию пользователя.
-func (m *SessionManager) Create(userID, username string, role domain.Role) (Session, error) {
-	token, err := generateToken()
-	if err != nil {
-		return Session{}, err
+// Create выпускает новый криптостойкий токен и регистрирует сессию пользователя.
+func (m *SessionManager) Create(u domain.User) (Session, error) {
+	buf := make([]byte, sessionTokenBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return Session{}, fmt.Errorf("generate session token: %w", err)
 	}
 
 	sess := Session{
-		Token:     token,
-		UserID:    userID,
-		Username:  username,
-		Role:      role,
-		ExpiresAt: time.Now().UTC().Add(m.ttl),
+		Token:     hex.EncodeToString(buf),
+		UserID:    u.ID,
+		Username:  u.Username,
+		Role:      u.Role,
+		ExpiresAt: m.now().Add(m.ttl),
 	}
 
 	m.mu.Lock()
-	m.sessions[token] = sess
+	m.sessions[sess.Token] = sess
 	m.mu.Unlock()
 
 	return sess, nil
 }
 
-// Get возвращает активную сессию по токену.
-// Если сессия не найдена или её TTL истёк, возвращает false и удаляет просроченную запись.
-func (m *SessionManager) Get(token string) (Session, bool) {
+// Get возвращает активную сессию по токену или domain.ErrUnauthorized, если она не найдена или истекла.
+func (m *SessionManager) Get(token string) (Session, error) {
 	if token == "" {
-		return Session{}, false
+		return Session{}, domain.ErrUnauthorized
 	}
-
-	now := time.Now().UTC()
 
 	m.mu.RLock()
 	sess, ok := m.sessions[token]
 	m.mu.RUnlock()
 
 	if !ok {
-		return Session{}, false
+		return Session{}, domain.ErrUnauthorized
 	}
 
-	if sess.IsExpired(now) {
-		m.mu.Lock()
-		if current, exists := m.sessions[token]; exists && current.IsExpired(now) {
-			delete(m.sessions, token)
-		}
-		m.mu.Unlock()
-		return Session{}, false
+	if !m.now().Before(sess.ExpiresAt) {
+		m.Delete(token)
+		return Session{}, domain.ErrUnauthorized
 	}
 
-	return sess, true
+	return sess, nil
 }
 
-// Delete удаляет сессию по токену (выход из системы / logout).
+// Delete завершает конкретную сессию (logout).
 func (m *SessionManager) Delete(token string) {
+	if token == "" {
+		return
+	}
 	m.mu.Lock()
 	delete(m.sessions, token)
 	m.mu.Unlock()
 }
 
-// Cleanup удаляет все просроченные сессии и возвращает количество удалённых записей.
-func (m *SessionManager) Cleanup() int {
-	now := time.Now().UTC()
-	removed := 0
-
+// DeleteByUserID отзывает все активные сессии пользователя (например, при удалении или смене пароля).
+func (m *SessionManager) DeleteByUserID(userID uuid.UUID) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	for token, sess := range m.sessions {
-		if sess.IsExpired(now) {
+		if sess.UserID == userID {
 			delete(m.sessions, token)
-			removed++
 		}
 	}
-
-	return removed
+	m.mu.Unlock()
 }
 
-func generateToken() (string, error) {
-	buf := make([]byte, tokenByteLength)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate session token: %w", err)
+// SetCookie записывает HttpOnly, SameSite=Lax куку с токеном сессии.
+func (m *SessionManager) SetCookie(w http.ResponseWriter, sess Session) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    sess.Token,
+		Path:     "/",
+		Expires:  sess.ExpiresAt,
+		MaxAge:   int(m.ttl.Seconds()),
+		HttpOnly: true,
+		Secure:   m.secureCookie,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ClearCookie удаляет сессионную куку в браузере.
+func (m *SessionManager) ClearCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   m.secureCookie,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// ReadCookie извлекает токен сессии из входящего HTTP-запроса.
+func ReadCookie(r *http.Request) string {
+	c, err := r.Cookie(SessionCookieName)
+	if err != nil {
+		return ""
 	}
-	return hex.EncodeToString(buf), nil
+	return c.Value
 }

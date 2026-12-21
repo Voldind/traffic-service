@@ -1,117 +1,163 @@
 package config
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
-func TestLoadDefaults(t *testing.T) {
-	t.Setenv("APP_PORT", "")
-	t.Setenv("APP_DATA_DIR", "")
-	t.Setenv("APP_WORKERS", "")
-	t.Setenv("APP_BACKUP_INTERVAL", "")
+var allConfigEnvKeys = []string{
+	"POSTGRES_HOST",
+	"POSTGRES_PORT",
+	"POSTGRES_USER",
+	"POSTGRES_PASSWORD",
+	"POSTGRES_DB",
+	"POSTGRES_SSLMODE",
+	"INGEST_API_KEY",
+	"DEFAULT_ADMIN_USER",
+	"DEFAULT_ADMIN_PASS",
+	"HTTP_PORT",
+	"INGEST_BUFFER_SIZE",
+	"BATCH_SIZE",
+	"BATCH_FLUSH_INTERVAL",
+	"MAX_INGEST_BODY_BYTES",
+	"MAX_IMPORT_FILE_BYTES",
+	"SESSION_TTL",
+	"SHUTDOWN_TIMEOUT",
+}
+
+func clearConfigEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range allConfigEnvKeys {
+		// t.Setenv регистрирует восстановление исходного значения после теста,
+		// а os.Unsetenv убирает переменную на время самого теста.
+		t.Setenv(k, "")
+		if err := os.Unsetenv(k); err != nil {
+			t.Fatalf("unset %s: %v", k, err)
+		}
+	}
+}
+
+func setRequiredEnv(t *testing.T) {
+	t.Helper()
+	clearConfigEnv(t)
+	t.Setenv("POSTGRES_HOST", "127.0.0.1")
+	t.Setenv("POSTGRES_PORT", "5433")
+	t.Setenv("POSTGRES_USER", "traffic_user")
+	t.Setenv("POSTGRES_PASSWORD", "p@ss:w/ord#1")
+	t.Setenv("POSTGRES_DB", "traffic_db")
+	t.Setenv("POSTGRES_SSLMODE", "disable")
+	t.Setenv("INGEST_API_KEY", "secret-api-key")
+	t.Setenv("DEFAULT_ADMIN_USER", "admin")
+	t.Setenv("DEFAULT_ADMIN_PASS", "admin-pass-123")
+}
+
+func TestLoadDefaultsAndDatabaseURL(t *testing.T) {
+	setRequiredEnv(t)
 
 	cfg, err := Load(nil)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("Load() unexpected error: %v", err)
 	}
 
-	if cfg.Port != defaultPort {
-		t.Errorf("Port = %q, want %q", cfg.Port, defaultPort)
+	if cfg.HTTPPort != defaultHTTPPort {
+		t.Errorf("HTTPPort = %d, want %d", cfg.HTTPPort, defaultHTTPPort)
 	}
-	if cfg.DataDir != defaultDataDir {
-		t.Errorf("DataDir = %q, want %q", cfg.DataDir, defaultDataDir)
+	if cfg.BatchFlushInterval != defaultBatchFlushInterval {
+		t.Errorf("BatchFlushInterval = %s, want %s", cfg.BatchFlushInterval, defaultBatchFlushInterval)
 	}
-	if cfg.Workers != defaultWorkers {
-		t.Errorf("Workers = %d, want %d", cfg.Workers, defaultWorkers)
-	}
-	if cfg.BackupInterval != defaultBackupInterval {
-		t.Errorf("BackupInterval = %v, want %v", cfg.BackupInterval, defaultBackupInterval)
+
+	wantDSN := "postgres://traffic_user:p%40ss%3Aw%2Ford%231@127.0.0.1:5433/traffic_db?sslmode=disable"
+	if got := cfg.DatabaseURL(); got != wantDSN {
+		t.Errorf("DatabaseURL() = %q, want %q", got, wantDSN)
 	}
 }
 
-func TestLoadFromEnvAndFlags(t *testing.T) {
-	t.Setenv("APP_PORT", "9090")
-	t.Setenv("APP_DATA_DIR", "/tmp/traffic-data")
-	t.Setenv("APP_WORKERS", "8")
-	t.Setenv("APP_BACKUP_INTERVAL", "30m")
+func TestLoadCLIOverridesEnv(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("HTTP_PORT", "9090")
+	t.Setenv("BATCH_FLUSH_INTERVAL", "2s")
 
-	cfg, err := Load([]string{"-port", "7070"})
+	args := []string{
+		"-port", "7070",
+		"-db-host", "db.internal",
+		"-db-port", "5434",
+		"-db-user", "cli_user",
+		"-db-password", "cli_pass",
+		"-db-name", "cli_db",
+	}
+
+	cfg, err := Load(args)
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("Load(args) unexpected error: %v", err)
 	}
 
-	if cfg.Port != "7070" {
-		t.Errorf("Port = %q, want %q (flag should override env)", cfg.Port, "7070")
+	if cfg.HTTPPort != 7070 {
+		t.Errorf("HTTPPort = %d, want 7070", cfg.HTTPPort)
 	}
-	if cfg.DataDir != "/tmp/traffic-data" {
-		t.Errorf("DataDir = %q, want %q", cfg.DataDir, "/tmp/traffic-data")
+	if cfg.PostgresHost != "db.internal" || cfg.PostgresPort != 5434 || cfg.PostgresUser != "cli_user" || cfg.PostgresDB != "cli_db" {
+		t.Errorf("CLI flags did not override ENV: %+v", cfg)
 	}
-	if cfg.Workers != 8 {
-		t.Errorf("Workers = %d, want 8", cfg.Workers)
-	}
-	if cfg.BackupInterval != 30*time.Minute {
-		t.Errorf("BackupInterval = %v, want 30m", cfg.BackupInterval)
+	if cfg.BatchFlushInterval != 2*time.Second {
+		t.Errorf("BatchFlushInterval = %s, want 2s", cfg.BatchFlushInterval)
 	}
 }
 
-func TestLoadErrors(t *testing.T) {
-	tests := []struct {
-		name        string
-		env         map[string]string
-		args        []string
-		wantErrPart string
-	}{
-		{
-			name:        "invalid APP_WORKERS",
-			env:         map[string]string{"APP_WORKERS": "abc"},
-			wantErrPart: "invalid APP_WORKERS",
-		},
-		{
-			name:        "invalid APP_BACKUP_INTERVAL",
-			env:         map[string]string{"APP_BACKUP_INTERVAL": "not-a-duration"},
-			wantErrPart: "invalid APP_BACKUP_INTERVAL",
-		},
-		{
-			name:        "unknown flag",
-			args:        []string{"-unknown-flag"},
-			wantErrPart: "parse flags",
-		},
-		{
-			name:        "empty port via flag",
-			args:        []string{"-port", ""},
-			wantErrPart: "port must not be empty",
-		},
-		{
-			name:        "empty data-dir via flag",
-			args:        []string{"-data-dir", ""},
-			wantErrPart: "data-dir must not be empty",
-		},
-		{
-			name:        "zero workers",
-			env:         map[string]string{"APP_WORKERS": "0"},
-			wantErrPart: "workers must be greater than zero",
-		},
-		{
-			name:        "non-positive backup-interval",
-			env:         map[string]string{"APP_BACKUP_INTERVAL": "-5s"},
-			wantErrPart: "backup-interval must be greater than zero",
-		},
+func TestLoadFailFastMissingRequiredEnv(t *testing.T) {
+	requiredKeys := []string{
+		"POSTGRES_HOST",
+		"POSTGRES_PORT",
+		"POSTGRES_USER",
+		"POSTGRES_PASSWORD",
+		"POSTGRES_DB",
+		"POSTGRES_SSLMODE",
+		"INGEST_API_KEY",
+		"DEFAULT_ADMIN_USER",
+		"DEFAULT_ADMIN_PASS",
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			for k, v := range tc.env {
-				t.Setenv(k, v)
+	for _, missing := range requiredKeys {
+		t.Run("missing_"+missing, func(t *testing.T) {
+			setRequiredEnv(t)
+			if err := os.Unsetenv(missing); err != nil {
+				t.Fatalf("unset %s: %v", missing, err)
 			}
 
-			_, err := Load(tc.args)
+			_, err := Load(nil)
 			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tc.wantErrPart)
+				t.Fatalf("expected error when %s is missing, got nil", missing)
 			}
-			if !strings.Contains(err.Error(), tc.wantErrPart) {
-				t.Errorf("error = %q, want substring %q", err.Error(), tc.wantErrPart)
+			if !strings.Contains(err.Error(), missing) {
+				t.Errorf("error %q does not mention missing key %s", err.Error(), missing)
+			}
+		})
+	}
+}
+
+func TestLoadFailFastInvalidValues(t *testing.T) {
+	cases := []struct {
+		name string
+		key  string
+		val  string
+	}{
+		{name: "bad_postgres_port", key: "POSTGRES_PORT", val: "abc"},
+		{name: "out_of_range_port", key: "POSTGRES_PORT", val: "70000"},
+		{name: "bad_http_port", key: "HTTP_PORT", val: "not-a-port"},
+		{name: "bad_batch_flush_interval", key: "BATCH_FLUSH_INTERVAL", val: "xyz"},
+		{name: "negative_batch_size", key: "BATCH_SIZE", val: "-5"},
+		{name: "bad_sslmode", key: "POSTGRES_SSLMODE", val: "invalid-mode"},
+		{name: "bad_max_ingest_body", key: "MAX_INGEST_BODY_BYTES", val: "10mb"},
+		{name: "zero_session_ttl", key: "SESSION_TTL", val: "0s"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			t.Setenv(tc.key, tc.val)
+
+			if _, err := Load(nil); err == nil {
+				t.Fatalf("expected Fail Fast error for %s=%q, got nil", tc.key, tc.val)
 			}
 		})
 	}

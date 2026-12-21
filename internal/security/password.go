@@ -1,48 +1,44 @@
-// Package security реализует компоненты информационной безопасности:
-// хэширование паролей и управление пользовательскими сессиями.
 package security
 
 import (
+	"errors"
 	"fmt"
-	"strings"
 
 	"golang.org/x/crypto/bcrypt"
 
-	"traffic-coursework/internal/domain"
+	"traffic-service/internal/domain"
 )
 
-// BcryptHasher выполняет хэширование и верификацию паролей с помощью алгоритма bcrypt.
-type BcryptHasher struct {
-	cost int
-}
+const (
+	minPasswordLen = 8
+	maxPasswordLen = 72 // ограничение алгоритма bcrypt
+)
 
-// NewBcryptHasher создаёт новый хэшер с указанной стоимостью вычислений.
-// Если cost выходит за допустимые пределы, используется bcrypt.DefaultCost.
-func NewBcryptHasher(cost int) *BcryptHasher {
-	if cost < bcrypt.MinCost || cost > bcrypt.MaxCost {
-		cost = bcrypt.DefaultCost
+// HashPassword проверяет длину пароля и возвращает его bcrypt-хэш.
+func HashPassword(plain string) (string, error) {
+	if len(plain) < minPasswordLen {
+		return "", fmt.Errorf("password must be at least %d characters: %w", minPasswordLen, domain.ErrInvalidInput)
 	}
-	return &BcryptHasher{cost: cost}
-}
-
-// Hash возвращает bcrypt-хэш для переданного пароля.
-func (h *BcryptHasher) Hash(password string) (string, error) {
-	if strings.TrimSpace(password) == "" {
-		return "", fmt.Errorf("%w: password must not be empty", domain.ErrInvalidInput)
+	if len(plain) > maxPasswordLen {
+		return "", fmt.Errorf("password must be at most %d bytes: %w", maxPasswordLen, domain.ErrInvalidInput)
 	}
 
-	hashed, err := bcrypt.GenerateFromPassword([]byte(password), h.cost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
 	if err != nil {
-		return "", fmt.Errorf("hash password: %w", err)
+		return "", fmt.Errorf("generate bcrypt hash: %w", err)
 	}
-
-	return string(hashed), nil
+	return string(hash), nil
 }
 
-// Verify сверяет открытый пароль с его bcrypt-хэшем.
-func (h *BcryptHasher) Verify(hash, password string) bool {
-	if hash == "" || password == "" {
-		return false
+// VerifyPassword сравнивает открытый пароль с bcrypt-хэшем.
+// При несовпадении возвращает domain.ErrUnauthorized.
+func VerifyPassword(hash, plain string) error {
+	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(plain))
+	if err == nil {
+		return nil
 	}
-	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
+	if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		return domain.ErrUnauthorized
+	}
+	return fmt.Errorf("verify bcrypt password: %w", err)
 }

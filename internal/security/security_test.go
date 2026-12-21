@@ -1,140 +1,176 @@
-package security
+package security_test
 
 import (
 	"errors"
-	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/bcrypt"
+	"github.com/google/uuid"
 
-	"traffic-coursework/internal/domain"
+	"traffic-service/internal/domain"
+	"traffic-service/internal/security"
 )
 
-func TestBcryptHasher(t *testing.T) {
-	hasher := NewBcryptHasher(bcrypt.MinCost)
+func TestPasswordHashAndVerify(t *testing.T) {
+	t.Parallel()
 
-	hash1, err := hasher.Hash("SuperSecret123!")
+	hash, err := security.HashPassword("strong-pass-2026")
 	if err != nil {
-		t.Fatalf("Hash() error = %v", err)
-	}
-	hash2, err := hasher.Hash("SuperSecret123!")
-	if err != nil {
-		t.Fatalf("second Hash() error = %v", err)
+		t.Fatalf("HashPassword() error = %v", err)
 	}
 
-	if hash1 == hash2 {
-		t.Fatal("expected different hashes for the same password due to unique salts")
+	if err := security.VerifyPassword(hash, "strong-pass-2026"); err != nil {
+		t.Fatalf("VerifyPassword(correct) error = %v", err)
 	}
-	if !hasher.Verify(hash1, "SuperSecret123!") {
-		t.Error("Verify() = false for valid password")
+	if err := security.VerifyPassword(hash, "wrong-password"); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("VerifyPassword(wrong) error = %v, want ErrUnauthorized", err)
 	}
-	if !hasher.Verify(hash2, "SuperSecret123!") {
-		t.Error("Verify() = false for valid password on second hash")
-	}
-	if hasher.Verify(hash1, "WrongPassword") {
-		t.Error("Verify() = true for invalid password")
-	}
-	if hasher.Verify("", "SuperSecret123!") {
-		t.Error("Verify() = true for empty hash")
-	}
-	if _, emptyErr := hasher.Hash("   "); !errors.Is(emptyErr, domain.ErrInvalidInput) {
-		t.Errorf("Hash(empty) error = %v, want domain.ErrInvalidInput", emptyErr)
+	if _, err := security.HashPassword("short"); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("HashPassword(short) error = %v, want ErrInvalidInput", err)
 	}
 }
 
-func TestSessionManagerLifecycle(t *testing.T) {
-	mgr := NewSessionManager(time.Minute)
+func TestSessionManagerLifecycleAndCookies(t *testing.T) {
+	t.Parallel()
 
-	sess, err := mgr.Create("u-1", "admin", domain.RoleAdmin)
+	mgr := security.NewSessionManager(50*time.Millisecond, true)
+	u := domain.User{
+		ID:       uuid.New(),
+		Username: "admin",
+		Role:     domain.RoleAdmin,
+	}
+
+	sess, err := mgr.Create(u)
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if len(sess.Token) != tokenByteLength*2 {
-		t.Fatalf("token length = %d, want %d", len(sess.Token), tokenByteLength*2)
+	if len(sess.Token) != 64 {
+		t.Errorf("token length = %d, want 64 hex chars (32 random bytes)", len(sess.Token))
 	}
 
-	got, ok := mgr.Get(sess.Token)
-	if !ok {
-		t.Fatal("Get() returned false for active session")
+	got, err := mgr.Get(sess.Token)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
 	}
-	if got.UserID != "u-1" || got.Username != "admin" || got.Role != domain.RoleAdmin {
+	if got.UserID != u.ID || got.Role != domain.RoleAdmin {
 		t.Errorf("unexpected session payload: %+v", got)
 	}
 
-	mgr.Delete(sess.Token)
-	if _, exists := mgr.Get(sess.Token); exists {
-		t.Fatal("Get() returned true after Delete()")
+	// Проверяем флаги куки.
+	rec := httptest.NewRecorder()
+	mgr.SetCookie(rec, sess)
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected 1 cookie, got %d", len(cookies))
+	}
+	c := cookies[0]
+	if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || c.Name != security.SessionCookieName {
+		t.Errorf("unexpected cookie attributes: %+v", c)
+	}
+
+	// Проверяем истечение TTL.
+	time.Sleep(60 * time.Millisecond)
+	if _, err := mgr.Get(sess.Token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("Get(expired) error = %v, want ErrUnauthorized", err)
 	}
 }
 
-func TestSessionManagerTTLExpiration(t *testing.T) {
-	mgr := NewSessionManager(25 * time.Millisecond)
+func TestSessionManagerConcurrentRace(t *testing.T) {
+	t.Parallel()
 
-	sess1, err := mgr.Create("u-1", "op1", domain.RoleOperator)
-	if err != nil {
-		t.Fatalf("Create(sess1) error = %v", err)
-	}
-	sess2, err := mgr.Create("u-2", "op2", domain.RoleOperator)
-	if err != nil {
-		t.Fatalf("Create(sess2) error = %v", err)
-	}
-
-	time.Sleep(40 * time.Millisecond)
-
-	// Ленивая очистка при обращении.
-	if _, ok := mgr.Get(sess1.Token); ok {
-		t.Fatal("expected sess1 to be expired")
-	}
-
-	// Явная очистка оставшихся просроченных сессий.
-	if removed := mgr.Cleanup(); removed != 1 {
-		t.Errorf("Cleanup() removed %d sessions, want 1", removed)
-	}
-	if _, ok := mgr.Get(sess2.Token); ok {
-		t.Fatal("expected sess2 to be removed by Cleanup()")
-	}
-}
-
-func TestSessionManagerConcurrentAccess(t *testing.T) {
-	mgr := NewSessionManager(time.Minute)
-	const goroutines = 64
+	mgr := security.NewSessionManager(time.Minute, false)
+	const workers = 16
 
 	var wg sync.WaitGroup
-	wg.Add(goroutines)
-	errCh := make(chan error, goroutines)
-
-	for i := range goroutines {
-		go func(id int) {
+	for range workers {
+		wg.Add(1)
+		go func() {
 			defer wg.Done()
-
-			sess, err := mgr.Create(
-				fmt.Sprintf("user-%d", id),
-				fmt.Sprintf("login-%d", id),
-				domain.RoleOperator,
-			)
+			u := domain.User{ID: uuid.New(), Username: "op", Role: domain.RoleOperator}
+			sess, err := mgr.Create(u)
 			if err != nil {
-				errCh <- err
+				t.Errorf("Create() error = %v", err)
 				return
 			}
-
-			if _, ok := mgr.Get(sess.Token); !ok {
-				errCh <- fmt.Errorf("session %s not found immediately after Create", sess.Token)
-				return
+			if _, err := mgr.Get(sess.Token); err != nil {
+				t.Errorf("Get() error = %v", err)
 			}
+			mgr.DeleteByUserID(u.ID)
+		}()
+	}
+	wg.Wait()
+}
 
-			if id%3 == 0 {
-				mgr.Cleanup()
-			}
-			mgr.Delete(sess.Token)
-		}(i)
+func TestAPIKeyMiddleware(t *testing.T) {
+	t.Parallel()
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	})
+	handler := security.APIKeyMiddleware("super-secret-ingest-key")(okHandler)
+
+	cases := []struct {
+		name       string
+		headerKey  string
+		wantStatus int
+	}{
+		{name: "valid key", headerKey: "super-secret-ingest-key", wantStatus: http.StatusAccepted},
+		{name: "wrong key same len", headerKey: "super-secret-ingest-XXX", wantStatus: http.StatusUnauthorized},
+		{name: "wrong key diff len", headerKey: "short", wantStatus: http.StatusUnauthorized},
+		{name: "missing key", headerKey: "", wantStatus: http.StatusUnauthorized},
 	}
 
-	wg.Wait()
-	close(errCh)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/ingest", nil)
+			if tc.headerKey != "" {
+				req.Header.Set(security.APIKeyHeader, tc.headerKey)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
 
-	for err := range errCh {
-		t.Errorf("concurrent session error: %v", err)
+			if rec.Code != tc.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func TestRequireRoleMiddleware(t *testing.T) {
+	t.Parallel()
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	adminOnly := security.RequireRole(domain.RoleAdmin)(okHandler)
+
+	// 1. Без сессии в контексте -> 401.
+	reqNoAuth := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	recNoAuth := httptest.NewRecorder()
+	adminOnly.ServeHTTP(recNoAuth, reqNoAuth)
+	if recNoAuth.Code != http.StatusUnauthorized {
+		t.Errorf("no session status = %d, want 401", recNoAuth.Code)
+	}
+
+	// 2. Оператор -> 403.
+	reqOp := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	reqOp = reqOp.WithContext(security.WithSession(reqOp.Context(), security.Session{Role: domain.RoleOperator}))
+	recOp := httptest.NewRecorder()
+	adminOnly.ServeHTTP(recOp, reqOp)
+	if recOp.Code != http.StatusForbidden {
+		t.Errorf("operator status = %d, want 403", recOp.Code)
+	}
+
+	// 3. Админ -> 200.
+	reqAdmin := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	reqAdmin = reqAdmin.WithContext(security.WithSession(reqAdmin.Context(), security.Session{Role: domain.RoleAdmin}))
+	recAdmin := httptest.NewRecorder()
+	adminOnly.ServeHTTP(recAdmin, reqAdmin)
+	if recAdmin.Code != http.StatusOK {
+		t.Errorf("admin status = %d, want 200", recAdmin.Code)
 	}
 }

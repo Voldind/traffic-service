@@ -1,145 +1,176 @@
 package service
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 
-	"traffic-coursework/internal/domain"
-	"traffic-coursework/internal/security"
+	"github.com/google/uuid"
+
+	"traffic-service/internal/domain"
+	"traffic-service/internal/security"
 )
 
-// AuthService отвечает за регистрацию, аутентификацию, смену пароля и управление сессиями.
-type AuthService struct {
-	users    UserRepository
-	hasher   PasswordHasher
-	sessions SessionManager
+// UserStore описывает минимальный контракт хранилища пользователей для AuthService.
+type UserStore interface {
+	Create(ctx context.Context, u domain.User) (domain.User, error)
+	GetByID(ctx context.Context, id uuid.UUID) (domain.User, error)
+	GetByUsername(ctx context.Context, username string) (domain.User, error)
+	UpdatePasswordHash(ctx context.Context, id uuid.UUID, passwordHash string) error
+	List(ctx context.Context) ([]domain.User, error)
+	Delete(ctx context.Context, id uuid.UUID) error
 }
 
-// NewAuthService создаёт новый экземпляр AuthService.
-func NewAuthService(users UserRepository, hasher PasswordHasher, sessions SessionManager) *AuthService {
+// AuthService управляет аутентификацией, сессиями и RBAC-операциями над пользователями.
+type AuthService struct {
+	users    UserStore
+	sessions *security.SessionManager
+}
+
+// NewAuthService создаёт сервис аутентификации и управления пользователями.
+func NewAuthService(users UserStore, sessions *security.SessionManager) *AuthService {
 	return &AuthService{
 		users:    users,
-		hasher:   hasher,
 		sessions: sessions,
 	}
 }
 
-// EnsureDefaultAdmin создаёт учётную запись администратора по умолчанию, если users.bin пуст.
-func (s *AuthService) EnsureDefaultAdmin(username, password string) error {
-	all, err := s.users.GetAll()
-	if err != nil {
-		return fmt.Errorf("load users: %w", err)
-	}
-	if len(all) > 0 {
+// EnsureDefaultAdmin создаёт начального администратора при старте сервиса.
+func (s *AuthService) EnsureDefaultAdmin(ctx context.Context, username, plainPassword string) error {
+	username = strings.TrimSpace(username)
+	if _, err := s.users.GetByUsername(ctx, username); err == nil {
 		return nil
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return fmt.Errorf("check default admin %q: %w", username, err)
 	}
 
-	_, err = s.Register(username, password, domain.RoleAdmin)
-	return err
+	hash, err := security.HashPassword(plainPassword)
+	if err != nil {
+		return fmt.Errorf("hash default admin password: %w", err)
+	}
+
+	admin := domain.User{
+		ID:           uuid.New(),
+		Username:     username,
+		PasswordHash: hash,
+		Role:         domain.RoleAdmin,
+	}
+	if err := admin.Validate(); err != nil {
+		return fmt.Errorf("validate default admin: %w", err)
+	}
+
+	if _, err := s.users.Create(ctx, admin); err != nil && !errors.Is(err, domain.ErrConflict) {
+		return fmt.Errorf("create default admin: %w", err)
+	}
+	return nil
 }
 
-// Register регистрирует нового пользователя с проверкой уникальности логина.
-func (s *AuthService) Register(username, password string, role domain.Role) (domain.User, error) {
-	login := strings.TrimSpace(username)
-	if login == "" {
-		return domain.User{}, fmt.Errorf("%w: username must not be empty", domain.ErrInvalidInput)
-	}
-
-	existing, err := s.users.GetAll()
+// Login проверяет учётные данные и создаёт новую сессию.
+// Не раскрывает, существует ли логин: и неизвестный пользователь, и неверный пароль возвращают ErrUnauthorized.
+func (s *AuthService) Login(ctx context.Context, username, plainPassword string) (security.Session, error) {
+	u, err := s.users.GetByUsername(ctx, strings.TrimSpace(username))
 	if err != nil {
-		return domain.User{}, fmt.Errorf("list users: %w", err)
-	}
-	for _, u := range existing {
-		if strings.EqualFold(u.Username, login) {
-			return domain.User{}, fmt.Errorf("%w: user %q already exists", domain.ErrDuplicateName, login)
+		if errors.Is(err, domain.ErrNotFound) {
+			return security.Session{}, domain.ErrUnauthorized
 		}
+		return security.Session{}, fmt.Errorf("load user %q: %w", username, err)
 	}
 
-	hash, err := s.hasher.Hash(password)
+	if err := security.VerifyPassword(u.PasswordHash, plainPassword); err != nil {
+		return security.Session{}, err
+	}
+
+	sess, err := s.sessions.Create(u)
 	if err != nil {
-		return domain.User{}, err
-	}
-
-	id, err := newID()
-	if err != nil {
-		return domain.User{}, err
-	}
-
-	user, err := domain.NewUser(id, login, hash, role)
-	if err != nil {
-		return domain.User{}, err
-	}
-
-	if err := s.users.Create(user); err != nil {
-		return domain.User{}, fmt.Errorf("save user: %w", err)
-	}
-
-	return user, nil
-}
-
-// Login проверяет учётные данные пользователя и создаёт новую сессию.
-func (s *AuthService) Login(username, password string) (security.Session, domain.User, error) {
-	login := strings.TrimSpace(username)
-	if login == "" || password == "" {
-		return security.Session{}, domain.User{}, domain.ErrUnauthorized
-	}
-
-	all, err := s.users.GetAll()
-	if err != nil {
-		return security.Session{}, domain.User{}, fmt.Errorf("list users: %w", err)
-	}
-
-	for _, u := range all {
-		if strings.EqualFold(u.Username, login) {
-			if !s.hasher.Verify(u.PasswordHash, password) {
-				return security.Session{}, domain.User{}, domain.ErrUnauthorized
-			}
-			sess, sessErr := s.sessions.Create(u.ID, u.Username, u.Role)
-			if sessErr != nil {
-				return security.Session{}, domain.User{}, sessErr
-			}
-			return sess, u, nil
-		}
-	}
-
-	return security.Session{}, domain.User{}, domain.ErrUnauthorized
-}
-
-// Logout завершает активную сессию по токену.
-func (s *AuthService) Logout(token string) {
-	s.sessions.Delete(token)
-}
-
-// Authenticate возвращает активную сессию по токену или domain.ErrUnauthorized.
-func (s *AuthService) Authenticate(token string) (security.Session, error) {
-	sess, ok := s.sessions.Get(token)
-	if !ok {
-		return security.Session{}, domain.ErrUnauthorized
+		return security.Session{}, fmt.Errorf("create session for %q: %w", u.Username, err)
 	}
 	return sess, nil
 }
 
-// ChangePassword проверяет текущий пароль пользователя и обновляет его хэш.
-func (s *AuthService) ChangePassword(userID, oldPassword, newPassword string) error {
-	user, err := s.users.GetByID(userID)
+// Logout завершает текущую сессию по токену.
+func (s *AuthService) Logout(token string) {
+	s.sessions.Delete(token)
+}
+
+// Authenticate проверяет токен сессии и возвращает активную сессию пользователя.
+func (s *AuthService) Authenticate(token string) (security.Session, error) {
+	return s.sessions.Get(token)
+}
+
+// CreateUser создаёт новую учётную запись (только для роли admin).
+func (s *AuthService) CreateUser(ctx context.Context, actor security.Session, username, plainPassword string, role domain.UserRole) (domain.User, error) {
+	if actor.Role != domain.RoleAdmin {
+		return domain.User{}, domain.ErrForbidden
+	}
+
+	hash, err := security.HashPassword(plainPassword)
+	if err != nil {
+		return domain.User{}, err
+	}
+
+	u := domain.User{
+		ID:           uuid.New(),
+		Username:     strings.TrimSpace(username),
+		PasswordHash: hash,
+		Role:         role,
+	}
+	if err := u.Validate(); err != nil {
+		return domain.User{}, err
+	}
+
+	created, err := s.users.Create(ctx, u)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("create user %q: %w", u.Username, err)
+	}
+	return created, nil
+}
+
+// ListUsers возвращает список всех учётных записей (только для роли admin).
+func (s *AuthService) ListUsers(ctx context.Context, actor security.Session) ([]domain.User, error) {
+	if actor.Role != domain.RoleAdmin {
+		return nil, domain.ErrForbidden
+	}
+
+	users, err := s.users.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	return users, nil
+}
+
+// DeleteUser удаляет учётную запись (только для роли admin; удалить самого себя нельзя).
+func (s *AuthService) DeleteUser(ctx context.Context, actor security.Session, targetID uuid.UUID) error {
+	if actor.Role != domain.RoleAdmin {
+		return domain.ErrForbidden
+	}
+	if actor.UserID == targetID {
+		return fmt.Errorf("admin cannot delete own account: %w", domain.ErrInvalidInput)
+	}
+
+	if err := s.users.Delete(ctx, targetID); err != nil {
+		return fmt.Errorf("delete user %s: %w", targetID, err)
+	}
+	s.sessions.DeleteByUserID(targetID)
+	return nil
+}
+
+// ChangePassword меняет пароль пользователя.
+// Администратор может сменить пароль любому пользователю, оператор — только себе.
+func (s *AuthService) ChangePassword(ctx context.Context, actor security.Session, targetID uuid.UUID, newPlainPassword string) error {
+	if actor.Role != domain.RoleAdmin && actor.UserID != targetID {
+		return domain.ErrForbidden
+	}
+
+	hash, err := security.HashPassword(newPlainPassword)
 	if err != nil {
 		return err
 	}
 
-	if !s.hasher.Verify(user.PasswordHash, oldPassword) {
-		return domain.ErrUnauthorized
+	if err := s.users.UpdatePasswordHash(ctx, targetID, hash); err != nil {
+		return fmt.Errorf("update password for user %s: %w", targetID, err)
 	}
 
-	newHash, err := s.hasher.Hash(newPassword)
-	if err != nil {
-		return err
-	}
-
-	user.PasswordHash = newHash
-	user.Touch()
-
-	if err := s.users.Update(user); err != nil {
-		return fmt.Errorf("update password: %w", err)
-	}
+	s.sessions.DeleteByUserID(targetID)
 	return nil
 }
