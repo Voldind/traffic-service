@@ -1,0 +1,137 @@
+{{define "content"}}
+<h1>Абоненты и тарифы</h1>
+
+<section class="card">
+  <form method="get" action="/consumers" class="inline-form">
+    <input type="text" name="q" value="{{.Data.Filter.Query}}" placeholder="Поиск по имени или адресу">
+    <select name="type">
+      <option value="">Все типы</option>
+      <option value="individual" {{if eq .Data.Filter.ConsumerType "individual"}}selected{{end}}>Физ. лица</option>
+      <option value="legal" {{if eq .Data.Filter.ConsumerType "legal"}}selected{{end}}>Юр. лица</option>
+    </select>
+    <select name="sort">
+      <option value="created_at" {{if eq .Data.Filter.SortBy "created_at"}}selected{{end}}>По дате</option>
+      <option value="name" {{if eq .Data.Filter.SortBy "name"}}selected{{end}}>По имени</option>
+      <option value="address" {{if eq .Data.Filter.SortBy "address"}}selected{{end}}>По адресу</option>
+      <option value="type" {{if eq .Data.Filter.SortBy "type"}}selected{{end}}>По типу</option>
+    </select>
+    <select name="dir">
+      <option value="asc" {{if not .Data.Filter.Desc}}selected{{end}}>По возрастанию</option>
+      <option value="desc" {{if .Data.Filter.Desc}}selected{{end}}>По убыванию</option>
+    </select>
+    <button type="submit">Показать</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Тип</th>
+        <th>ФИО / Предприятие</th>
+        <th>Адрес</th>
+        <th>Тариф</th>
+        {{if .IsAdmin}}<th>Действие</th>{{end}}
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Data.Consumers}}
+      <tr>
+        <td>{{consumerTypeLabel .ConsumerType}}</td>
+        <td>{{.Name}}</td>
+        <td>{{.Address}}</td>
+        <td>{{index $.Data.TariffNames .TariffID}}</td>
+        {{if $.IsAdmin}}
+        <td>
+          <form method="post" action="/consumers/{{.ID}}/delete">
+            <button type="submit" class="btn-danger">Удалить</button>
+          </form>
+        </td>
+        {{end}}
+      </tr>
+      {{else}}
+      <tr><td colspan="5" class="muted">Абоненты не найдены</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+
+{{if .IsAdmin}}
+<div class="grid-2">
+  <section class="card">
+    <h2>Добавить абонента</h2>
+    <form method="post" action="/consumers" class="stack">
+      <label>Тип абонента
+        <select name="consumer_type">
+          <option value="individual">Физическое лицо</option>
+          <option value="legal">Юридическое лицо</option>
+        </select>
+      </label>
+      <label>ФИО или название предприятия
+        <input type="text" name="name" required>
+      </label>
+      <label>Адрес
+        <input type="text" name="address" required>
+      </label>
+      <label>Тарифный план
+        <select name="tariff_id" required>
+          {{range .Data.Tariffs}}
+          <option value="{{.ID}}">{{.Name}} ({{consumerTypeLabel .ConsumerType}}, {{.MonthlyLimitGB.StringFixed 0}} ГБ)</option>
+          {{end}}
+        </select>
+      </label>
+      <button type="submit">Добавить</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Создать тариф</h2>
+    <form method="post" action="/tariffs" class="stack">
+      <label>Название тарифа
+        <input type="text" name="name" required>
+      </label>
+      <label>Для кого
+        <select name="consumer_type">
+          <option value="individual">Физические лица</option>
+          <option value="legal">Юридические лица</option>
+        </select>
+      </label>
+      <label>Месячный лимит (ГБ)
+        <input type="text" name="monthly_limit_gb" placeholder="200.00" required>
+      </label>
+      <label>Абонентская плата (руб.)
+        <input type="text" name="base_price" placeholder="700.00" required>
+      </label>
+      <label>Цена перерасхода за 1 ГБ (руб.)
+        <input type="text" name="overage_price_per_gb" placeholder="10.00" required>
+      </label>
+      <button type="submit">Сохранить тариф</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Массовая смена адреса</h2>
+    <form method="post" action="/consumers/addresses" class="stack">
+      <label>Категория абонентов
+        <select name="consumer_type">
+          <option value="individual">Все физические лица</option>
+          <option value="legal">Все юридические лица</option>
+        </select>
+      </label>
+      <label>Новый адрес
+        <input type="text" name="address" required>
+      </label>
+      <button type="submit">Обновить адреса</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Удаление предприятий по списку</h2>
+    <form method="post" action="/consumers/delete-companies" class="stack">
+      <label>Названия предприятий (каждое с новой строки)
+        <textarea name="names" rows="4" placeholder="ООО Вектор&#10;ЗАО Импульс" required></textarea>
+      </label>
+      <button type="submit" class="btn-danger">Удалить указанные предприятия</button>
+    </form>
+  </section>
+</div>
+{{end}}
+{{end}}

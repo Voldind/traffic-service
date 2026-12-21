@@ -19,6 +19,7 @@ const pingTimeout = 5 * time.Second
 const (
 	pgErrUniqueViolation     = "23505"
 	pgErrForeignKeyViolation = "23503"
+	pgErrRestrictViolation   = "23001"
 	pgErrCheckViolation      = "23514"
 )
 
@@ -59,7 +60,7 @@ func mapPGError(err error, op string) error {
 		switch pgErr.Code {
 		case pgErrUniqueViolation:
 			return fmt.Errorf("%s (%s): %w", op, pgErr.ConstraintName, domain.ErrConflict)
-		case pgErrForeignKeyViolation:
+		case pgErrForeignKeyViolation, pgErrRestrictViolation:
 			return fmt.Errorf("%s (%s): %w", op, pgErr.ConstraintName, domain.ErrConflict)
 		case pgErrCheckViolation:
 			return fmt.Errorf("%s (%s): %w", op, pgErr.ConstraintName, domain.ErrInvalidInput)

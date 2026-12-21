@@ -1,0 +1,10 @@
+{"event_id":"10000000-0000-4000-8000-000000000001","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T10:00:00Z","bytes_in":10485760,"bytes_out":2097152,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000002","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T10:15:00Z","bytes_in":11000000,"bytes_out":2200000,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000003","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T10:30:00Z","bytes_in":10200000,"bytes_out":1900000,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000004","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T10:45:00Z","bytes_in":10800000,"bytes_out":2100000,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000005","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T11:00:00Z","bytes_in":10500000,"bytes_out":2000000,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000001","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T10:00:00Z","bytes_in":10485760,"bytes_out":2097152,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000006","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T11:15:00Z","bytes_in":5368709120,"bytes_out":1073741824,"source_node":"router-nsk-01"}
+{"event_id":"10000000-0000-4000-8000-000000000007","consumer_id":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1","event_time":"2026-12-20T02:30:00Z","bytes_in":52428800,"bytes_out":10485760,"source_node":"router-nsk-01"}
+{"event_id":"20000000-0000-4000-8000-000000000001","consumer_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1","event_time":"2026-12-20T19:00:00Z","bytes_in":2147483648,"bytes_out":536870912,"source_node":"router-nsk-02"}
+{"event_id":"not-a-valid-uuid","consumer_id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1","event_time":"2026-12-20T19:05:00Z","bytes_in":-100,"bytes_out":0,"source_node":"broken-node"}

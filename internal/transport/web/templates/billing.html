@@ -1,0 +1,65 @@
+{{define "content"}}
+<h1>Биллинг и счета</h1>
+
+{{if .IsAdmin}}
+<section class="card">
+  <h2>Сформировать счета за месяц</h2>
+  <form method="post" action="/billing/generate" class="inline-form">
+    <label>Год
+      <input type="number" name="year" value="{{.Data.DefaultYear}}" min="2000" max="2100" required>
+    </label>
+    <label>Месяц
+      <input type="number" name="month" value="{{.Data.DefaultMonth}}" min="1" max="12" required>
+    </label>
+    <button type="submit">Рассчитать счета</button>
+  </form>
+</section>
+{{end}}
+
+<section class="card">
+  <h2>Выставленные счета</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Период</th>
+        <th>Абонент</th>
+        <th>Тип</th>
+        <th>Тариф</th>
+        <th>Трафик (ГБ)</th>
+        <th>Перерасход (ГБ)</th>
+        <th>Итого (руб.)</th>
+        {{if .IsAdmin}}<th>Действия</th>{{end}}
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Data.Invoices}}
+      <tr>
+        <td>{{formatMonth .PeriodMonth}}</td>
+        <td>{{.ConsumerName}}</td>
+        <td>{{consumerTypeLabel .ConsumerType}}</td>
+        <td>{{.TariffName}}</td>
+        <td>{{.TotalGB.StringFixed 4}}</td>
+        <td>{{.OverageGB.StringFixed 4}}</td>
+        <td><strong>{{.TotalAmount.StringFixed 2}}</strong></td>
+        {{if $.IsAdmin}}
+        <td>
+          <div class="actions">
+            <form method="post" action="/billing/{{.ID}}/confirm">
+              <button type="submit" class="btn-ok">Подтвердить</button>
+            </form>
+            <form method="post" action="/billing/{{.ID}}/cancel">
+              <button type="submit" class="btn-danger">Отменить</button>
+            </form>
+          </div>
+        </td>
+        {{end}}
+      </tr>
+      {{else}}
+      <tr>
+        <td colspan="{{if .IsAdmin}}8{{else}}7{{end}}" class="muted">Счетов пока нет</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

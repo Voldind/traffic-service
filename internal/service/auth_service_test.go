@@ -173,3 +173,37 @@ func TestAuthServiceRBACAndLifecycle(t *testing.T) {
 		t.Errorf("Authenticate after Logout error = %v, want ErrUnauthorized", err)
 	}
 }
+
+func TestAuthServiceChangeOwnPassword(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := newStubUserStore()
+	sessions := security.NewSessionManager(time.Hour, false)
+	auth := service.NewAuthService(store, sessions)
+
+	if err := auth.EnsureDefaultAdmin(ctx, "admin", "old-password-123"); err != nil {
+		t.Fatalf("EnsureDefaultAdmin() error = %v", err)
+	}
+
+	sess, err := auth.Login(ctx, "admin", "old-password-123")
+	if err != nil {
+		t.Fatalf("Login() error = %v", err)
+	}
+
+	// Неверный текущий пароль -> ErrUnauthorized.
+	if err := auth.ChangeOwnPassword(ctx, sess, "wrong-old-pass", "new-password-456"); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("ChangeOwnPassword(wrong old) error = %v, want ErrUnauthorized", err)
+	}
+
+	// Верный текущий пароль -> смена успешна, старая сессия отозвана.
+	if err := auth.ChangeOwnPassword(ctx, sess, "old-password-123", "new-password-456"); err != nil {
+		t.Fatalf("ChangeOwnPassword() error = %v", err)
+	}
+	if _, err := auth.Authenticate(sess.Token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Errorf("old session must be revoked, got err = %v", err)
+	}
+	if _, err := auth.Login(ctx, "admin", "new-password-456"); err != nil {
+		t.Errorf("Login(new password) error = %v", err)
+	}
+}

@@ -31,6 +31,9 @@ var (
 
 	//go:embed queries/billing/dashboard_stats.sql
 	queryDashboardStats string
+
+	//go:embed queries/billing/delete_invoice.sql
+	queryDeleteInvoice string
 )
 
 // InvoiceCalculator вычисляет показатели счёта по тарифу и объёму трафика в байтах.
@@ -238,4 +241,16 @@ func (r *BillingRepository) DashboardStats(ctx context.Context) (domain.Dashboar
 		return domain.DashboardStats{}, mapPGError(err, "query dashboard stats")
 	}
 	return stats, nil
+}
+
+// DeleteInvoice удаляет выставленный счёт по его UUID.
+func (r *BillingRepository) DeleteInvoice(ctx context.Context, id uuid.UUID) error {
+	tag, err := r.pool.Exec(ctx, queryDeleteInvoice, id)
+	if err != nil {
+		return mapPGError(err, "delete invoice")
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"traffic-service/internal/domain"
@@ -23,6 +24,7 @@ var bytesPerGiB = decimal.NewFromInt(1024 * 1024 * 1024)
 
 // BillingStore описывает контракт хранилища для биллинга и аналитических отчётов.
 type BillingStore interface {
+	DeleteInvoice(ctx context.Context, id uuid.UUID) error
 	GenerateMonthlyInvoices(ctx context.Context, periodMonth time.Time, calc postgres.InvoiceCalculator) ([]domain.Invoice, error)
 	ListInvoiceViews(ctx context.Context, limit int) ([]domain.InvoiceView, error)
 	LegalAnnualReport(ctx context.Context, year int) ([]domain.LegalAnnualReportRow, error)
@@ -170,6 +172,20 @@ func (s *BillingService) DashboardStats(ctx context.Context, actor security.Sess
 		return domain.DashboardStats{}, fmt.Errorf("dashboard stats: %w", err)
 	}
 	return stats, nil
+}
+
+// DeleteInvoice удаляет счёт (используется при подтверждении или отмене счёта, только admin).
+func (s *BillingService) DeleteInvoice(ctx context.Context, actor security.Session, id uuid.UUID) error {
+	if err := checkAdminActor(actor); err != nil {
+		return err
+	}
+	if id == uuid.Nil {
+		return fmt.Errorf("invoice id must not be nil: %w", domain.ErrInvalidInput)
+	}
+	if err := s.store.DeleteInvoice(ctx, id); err != nil {
+		return fmt.Errorf("delete invoice %s: %w", id, err)
+	}
+	return nil
 }
 
 func validateYear(year int) error {

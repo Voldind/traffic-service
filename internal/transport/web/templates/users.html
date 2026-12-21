@@ -1,0 +1,60 @@
+{{define "content"}}
+<h1>Пользователи системы</h1>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Учётные записи</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Логин</th>
+          <th>Роль</th>
+          <th>Создан</th>
+          <th>Действие</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Data}}
+        <tr>
+          <td>{{.Username}}</td>
+          <td>{{.Role}}</td>
+          <td>{{formatTime .CreatedAt}}</td>
+          <td>
+            <form method="post" action="/users/{{.ID}}/password" class="inline-form">
+              <input type="password" name="password" minlength="8" placeholder="Новый пароль" required>
+              <button type="submit">Сменить</button>
+            </form>
+            {{if ne .ID $.Session.UserID}}
+            <form method="post" action="/users/{{.ID}}/delete">
+              <button type="submit" class="btn-danger">Удалить</button>
+            </form>
+            {{else}}
+            <span class="muted">Текущий</span>
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Добавить пользователя</h2>
+    <form method="post" action="/users" class="stack">
+      <label>Логин
+        <input type="text" name="username" minlength="3" required>
+      </label>
+      <label>Пароль (минимум 8 символов)
+        <input type="password" name="password" minlength="8" required>
+      </label>
+      <label>Роль
+        <select name="role">
+          <option value="operator">Оператор (просмотр и инциденты)</option>
+          <option value="admin">Администратор (полный доступ)</option>
+        </select>
+      </label>
+      <button type="submit">Создать</button>
+    </form>
+  </section>
+</div>
+{{end}}

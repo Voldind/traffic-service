@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1>Импорт логов трафика</h1>
+
+<section class="card">
+  <p class="muted">Загрузите файл с событиями трафика в формате CSV или JSONL. Некорректные строки будут сохранены в журнал ошибок (DLQ).</p>
+  <form method="post" action="/import" enctype="multipart/form-data" class="stack">
+    <label>Формат файла
+      <select name="format">
+        <option value="">Определить по расширению</option>
+        <option value="jsonl">JSONL (по одному JSON на строку)</option>
+        <option value="csv">CSV (event_id,consumer_id,event_time,bytes_in,bytes_out,source_node)</option>
+      </select>
+    </label>
+    <label>Файл
+      <input type="file" name="file" accept=".csv,.jsonl,.json" required>
+    </label>
+    <button type="submit">Загрузить в конвейер</button>
+  </form>
+</section>
+{{end}}

@@ -140,6 +140,10 @@ func (s *stubBillingStore) DashboardStats(_ context.Context) (domain.DashboardSt
 	return domain.DashboardStats{}, nil
 }
 
+func (s *stubBillingStore) DeleteInvoice(_ context.Context, _ uuid.UUID) error {
+	return nil
+}
+
 func TestBillingServiceRBACAndIndividualsCSV(t *testing.T) {
 	t.Parallel()
 
@@ -188,5 +192,13 @@ func TestBillingServiceRBACAndIndividualsCSV(t *testing.T) {
 	csvText := buf.String()
 	if !strings.Contains(csvText, "Иванов Иван Иванович") || !strings.Contains(csvText, "84.2500") {
 		t.Errorf("unexpected CSV output: %q", csvText)
+	}
+
+	// Проверка прав на удаление счёта. 
+	if err := svc.DeleteInvoice(ctx, opSess, uuid.New()); !errors.Is(err, domain.ErrForbidden) {
+		t.Errorf("operator DeleteInvoice error = %v, want ErrForbidden", err)
+	}
+	if err := svc.DeleteInvoice(ctx, adminSess, uuid.New()); err != nil {
+		t.Errorf("admin DeleteInvoice error = %v", err)
 	}
 }

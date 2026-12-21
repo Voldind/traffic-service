@@ -174,3 +174,35 @@ func (s *AuthService) ChangePassword(ctx context.Context, actor security.Session
 	s.sessions.DeleteByUserID(targetID)
 	return nil
 }
+
+// ChangeOwnPassword меняет пароль текущего пользователя после проверки старого пароля
+// и отзывает все его активные сессии.
+func (s *AuthService) ChangeOwnPassword(ctx context.Context, actor security.Session, oldPlainPassword, newPlainPassword string) error {
+	if !actor.Role.Valid() {
+		return domain.ErrUnauthorized
+	}
+
+	u, err := s.users.GetByID(ctx, actor.UserID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.ErrUnauthorized
+		}
+		return fmt.Errorf("load user %s: %w", actor.UserID, err)
+	}
+
+	if err := security.VerifyPassword(u.PasswordHash, oldPlainPassword); err != nil {
+		return err
+	}
+
+	hash, err := security.HashPassword(newPlainPassword)
+	if err != nil {
+		return err
+	}
+
+	if err := s.users.UpdatePasswordHash(ctx, actor.UserID, hash); err != nil {
+		return fmt.Errorf("update password for user %s: %w", actor.UserID, err)
+	}
+
+	s.sessions.DeleteByUserID(actor.UserID)
+	return nil
+}

@@ -1,0 +1,52 @@
+{{define "content"}}
+<div class="row-between">
+  <h1>Инциденты безопасности</h1>
+  <form method="get" action="/anomalies" class="inline-form">
+    <select name="status">
+      <option value="">Все статусы</option>
+      <option value="open" {{if eq .Data.Status "open"}}selected{{end}}>Открытые</option>
+      <option value="acknowledged" {{if eq .Data.Status "acknowledged"}}selected{{end}}>В работе</option>
+      <option value="resolved" {{if eq .Data.Status "resolved"}}selected{{end}}>Закрытые</option>
+    </select>
+    <button type="submit">Фильтр</button>
+  </form>
+</div>
+
+<section class="card">
+  <table>
+    <thead>
+      <tr>
+        <th>Время (UTC)</th>
+        <th>Тип</th>
+        <th>Уровень</th>
+        <th>Описание</th>
+        <th>Статус</th>
+        <th>Действие</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Data.Anomalies}}
+      <tr>
+        <td>{{formatTime .DetectedAt}}</td>
+        <td>{{anomalyTypeLabel .AnomalyType}}</td>
+        <td><span class="badge badge-{{.Severity}}">{{.Severity}}</span></td>
+        <td>{{.Details}}</td>
+        <td>{{statusLabel .Status}}</td>
+        <td>
+          <form method="post" action="/anomalies/{{.ID}}/status" class="inline-form">
+            <select name="status">
+              <option value="open" {{if eq .Status "open"}}selected{{end}}>Открыт</option>
+              <option value="acknowledged" {{if eq .Status "acknowledged"}}selected{{end}}>В работе</option>
+              <option value="resolved" {{if eq .Status "resolved"}}selected{{end}}>Закрыт</option>
+            </select>
+            <button type="submit">Сохранить</button>
+          </form>
+        </td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="muted">Инцидентов не найдено</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

@@ -1,0 +1,68 @@
+{{define "content"}}
+<div class="row-between">
+  <h1>Годовые отчёты за {{.Data.Year}} год</h1>
+  <form method="get" action="/reports" class="inline-form">
+    <input type="number" name="year" value="{{.Data.Year}}" min="2000" max="2100">
+    <button type="submit">Показать</button>
+  </form>
+</div>
+
+<section class="card">
+  <h2>Потребление предприятий (юр. лица)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Место</th>
+        <th>Предприятие</th>
+        <th>Адрес</th>
+        <th>Тариф</th>
+        <th>Трафик за год (ГБ)</th>
+        <th>Доля (%)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Data.Legal}}
+      <tr>
+        <td>#{{.TrafficRank}}</td>
+        <td>{{.Name}}</td>
+        <td>{{.Address}}</td>
+        <td>{{.TariffName}}</td>
+        <td>{{.TotalGB.StringFixed 4}}</td>
+        <td>{{.SharePercent.StringFixed 2}}%</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="6" class="muted">Нет данных по юридическим лицам</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+
+<section class="card">
+  <div class="row-between">
+    <h2>Физические лица</h2>
+    <a class="btn" href="/reports/individuals.csv?year={{.Data.Year}}">Скачать CSV</a>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>ФИО</th>
+        <th>Адрес</th>
+        <th>Тариф</th>
+        <th>Трафик за год (ГБ)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Data.Individuals}}
+      <tr>
+        <td>{{.Name}}</td>
+        <td>{{.Address}}</td>
+        <td>{{.TariffName}}</td>
+        <td>{{.TotalGB.StringFixed 4}}</td>
+      </tr>
+      {{else}}
+      <tr><td colspan="4" class="muted">Нет данных по физическим лицам</td></tr>
+      {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

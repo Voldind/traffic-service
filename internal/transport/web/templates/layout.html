@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{.Title}} — Учёт интернет-трафика</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+  {{if .HasSession}}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/">Учёт трафика</a>
+      <nav class="nav">
+        <a href="/" class="{{if eq .Active " dashboard"}}active{{end}}">Обзор</a>
+        <a href="/consumers" class="{{if eq .Active " consumers"}}active{{end}}">Абоненты</a>
+        <a href="/billing" class="{{if eq .Active " billing"}}active{{end}}">Биллинг</a>
+        <a href="/reports" class="{{if eq .Active " reports"}}active{{end}}">Отчёты</a>
+        <a href="/anomalies" class="{{if eq .Active " anomalies"}}active{{end}}">Инциденты</a>
+        {{if .IsAdmin}}
+        <a href="/import" class="{{if eq .Active " import"}}active{{end}}">Импорт</a>
+        <a href="/users" class="{{if eq .Active " users"}}active{{end}}">Пользователи</a>
+        {{end}}
+      </nav>
+      <div class="user-box">
+        <a href="/profile" class="user-link {{if eq .Active " profile"}}active{{end}}">
+          {{.Session.Username}} ({{.Session.Role}})
+        </a>
+        <form method="post" action="/logout">
+          <button type="submit" class="btn-link">Выйти</button>
+        </form>
+      </div>
+    </div>
+  </header>
+  {{end}}
+
+  <main class="container">
+    {{if .Notice}}<div class="alert alert-ok">{{.Notice}}</div>{{end}}
+    {{if .Error}}<div class="alert alert-err">{{.Error}}</div>{{end}}
+    {{template "content" .}}
+  </main>
+</body>
+
+</html>

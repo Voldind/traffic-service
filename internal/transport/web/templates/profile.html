@@ -1,0 +1,27 @@
+{{define "content"}}
+<h1>Профиль</h1>
+
+<div class="grid-2">
+  <section class="card">
+    <h2>Учётная запись</h2>
+    <p><strong>Логин:</strong> {{.Session.Username}}</p>
+    <p><strong>Роль:</strong> {{.Session.Role}}</p>
+  </section>
+
+  <section class="card">
+    <h2>Смена пароля</h2>
+    <form method="post" action="/profile/password" class="stack">
+      <label>Текущий пароль
+        <input type="password" name="current_password" autocomplete="current-password" required>
+      </label>
+      <label>Новый пароль (минимум 8 символов)
+        <input type="password" name="new_password" minlength="8" autocomplete="new-password" required>
+      </label>
+      <label>Повторите новый пароль
+        <input type="password" name="confirm_password" minlength="8" autocomplete="new-password" required>
+      </label>
+      <button type="submit">Обновить пароль</button>
+    </form>
+  </section>
+</div>
+{{end}}

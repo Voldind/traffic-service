@@ -1,0 +1,14 @@
+{{define "content"}}
+<section class="card login-card">
+  <h1>Вход в систему</h1>
+  <form method="post" action="/login" class="stack">
+    <label>Логин
+      <input type="text" name="username" required autofocus>
+    </label>
+    <label>Пароль
+      <input type="password" name="password" required>
+    </label>
+    <button type="submit">Войти</button>
+  </form>
+</section>
+{{end}}
