@@ -1,31 +1,29 @@
 <!DOCTYPE html>
 <html lang="ru">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{{.Title}} — Учёт интернет-трафика</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-
 <body>
-  {{if .HasSession}}
+{{if .HasSession}}
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="/">Учёт трафика</a>
       <nav class="nav">
-        <a href="/" class="{{if eq .Active " dashboard"}}active{{end}}">Обзор</a>
-        <a href="/consumers" class="{{if eq .Active " consumers"}}active{{end}}">Абоненты</a>
-        <a href="/billing" class="{{if eq .Active " billing"}}active{{end}}">Биллинг</a>
-        <a href="/reports" class="{{if eq .Active " reports"}}active{{end}}">Отчёты</a>
-        <a href="/anomalies" class="{{if eq .Active " anomalies"}}active{{end}}">Инциденты</a>
+        <a href="/" class="{{if eq .Active "dashboard"}}active{{end}}">Обзор</a>
+        <a href="/consumers" class="{{if eq .Active "consumers"}}active{{end}}">Абоненты</a>
+        <a href="/billing" class="{{if eq .Active "billing"}}active{{end}}">Биллинг</a>
+        <a href="/reports" class="{{if eq .Active "reports"}}active{{end}}">Отчёты</a>
+        <a href="/anomalies" class="{{if eq .Active "anomalies"}}active{{end}}">Инциденты</a>
         {{if .IsAdmin}}
-        <a href="/import" class="{{if eq .Active " import"}}active{{end}}">Импорт</a>
-        <a href="/users" class="{{if eq .Active " users"}}active{{end}}">Пользователи</a>
+          <a href="/import" class="{{if eq .Active "import"}}active{{end}}">Импорт</a>
+          <a href="/users" class="{{if eq .Active "users"}}active{{end}}">Пользователи</a>
         {{end}}
       </nav>
       <div class="user-box">
-        <a href="/profile" class="user-link {{if eq .Active " profile"}}active{{end}}">
+        <a href="/profile" class="user-link {{if eq .Active "profile"}}active{{end}}">
           {{.Session.Username}} ({{.Session.Role}})
         </a>
         <form method="post" action="/logout">
@@ -34,13 +32,23 @@
       </div>
     </div>
   </header>
-  {{end}}
+{{end}}
 
   <main class="container">
     {{if .Notice}}<div class="alert alert-ok">{{.Notice}}</div>{{end}}
     {{if .Error}}<div class="alert alert-err">{{.Error}}</div>{{end}}
     {{template "content" .}}
   </main>
-</body>
 
+  <dialog id="confirm-dialog" class="modal">
+    <h2>Подтверждение действия</h2>
+    <p id="confirm-message">Вы уверены?</p>
+    <div class="modal-actions">
+      <button type="button" id="confirm-cancel" class="btn-secondary">Отмена</button>
+      <button type="button" id="confirm-ok" class="btn-danger">Да, продолжить</button>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
 </html>

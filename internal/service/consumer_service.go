@@ -19,25 +19,24 @@ type ConsumerStore interface {
 	Update(ctx context.Context, c domain.Consumer) (domain.Consumer, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	List(ctx context.Context, filter postgres.ConsumerFilter) ([]domain.Consumer, error)
-	UpdateAddressByType(ctx context.Context, consumerType domain.ConsumerType, newAddress string) (int64, error)
-	DeleteCompaniesByNames(ctx context.Context, names []string) (int64, error)
 }
 
 // TariffStore описывает контракт хранилища тарифных планов.
 type TariffStore interface {
 	Create(ctx context.Context, t domain.Tariff) (domain.Tariff, error)
 	GetByID(ctx context.Context, id uuid.UUID) (domain.Tariff, error)
+	Update(ctx context.Context, t domain.Tariff) (domain.Tariff, error)
 	List(ctx context.Context) ([]domain.Tariff, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
-// ConsumerService управляет потребителями, тарифами и групповыми операциями варианта №60.
+// ConsumerService управляет абонентами и тарифными планами.
 type ConsumerService struct {
 	consumers ConsumerStore
 	tariffs   TariffStore
 }
 
-// NewConsumerService создаёт сервис управления потребителями и тарифами.
+// NewConsumerService создаёт сервис управления абонентами и тарифами.
 func NewConsumerService(consumers ConsumerStore, tariffs TariffStore) *ConsumerService {
 	return &ConsumerService{
 		consumers: consumers,
@@ -73,7 +72,48 @@ func (s *ConsumerService) CreateTariff(ctx context.Context, actor security.Sessi
 	return created, nil
 }
 
-// ListConsumers возвращает отфильтрованный и отсортированный список потребителей (operator и admin).
+// UpdateTariff обновляет параметры существующего тарифа, сохраняя его тип потребителя (только admin).
+func (s *ConsumerService) UpdateTariff(ctx context.Context, actor security.Session, t domain.Tariff) (domain.Tariff, error) {
+	if err := checkAdminActor(actor); err != nil {
+		return domain.Tariff{}, err
+	}
+	if t.ID == uuid.Nil {
+		return domain.Tariff{}, fmt.Errorf("tariff id must not be nil: %w", domain.ErrInvalidInput)
+	}
+
+	existing, err := s.tariffs.GetByID(ctx, t.ID)
+	if err != nil {
+		return domain.Tariff{}, fmt.Errorf("load tariff %s: %w", t.ID, err)
+	}
+
+	t.Name = strings.TrimSpace(t.Name)
+	t.ConsumerType = existing.ConsumerType
+	if err := t.Validate(); err != nil {
+		return domain.Tariff{}, err
+	}
+
+	updated, err := s.tariffs.Update(ctx, t)
+	if err != nil {
+		return domain.Tariff{}, fmt.Errorf("update tariff %s: %w", t.ID, err)
+	}
+	return updated, nil
+}
+
+// DeleteTariff удаляет тарифный план, если к нему не привязаны абоненты (только admin).
+func (s *ConsumerService) DeleteTariff(ctx context.Context, actor security.Session, id uuid.UUID) error {
+	if err := checkAdminActor(actor); err != nil {
+		return err
+	}
+	if id == uuid.Nil {
+		return fmt.Errorf("tariff id must not be nil: %w", domain.ErrInvalidInput)
+	}
+	if err := s.tariffs.Delete(ctx, id); err != nil {
+		return fmt.Errorf("delete tariff %s: %w", id, err)
+	}
+	return nil
+}
+
+// ListConsumers возвращает отфильтрованный и отсортированный список абонентов (operator и admin).
 func (s *ConsumerService) ListConsumers(ctx context.Context, actor security.Session, filter postgres.ConsumerFilter) ([]domain.Consumer, error) {
 	if !actor.Role.Valid() {
 		return nil, domain.ErrUnauthorized
@@ -88,7 +128,7 @@ func (s *ConsumerService) ListConsumers(ctx context.Context, actor security.Sess
 	return items, nil
 }
 
-// CreateConsumer добавляет нового потребителя и проверяет соответствие типа тарифа (только admin).
+// CreateConsumer добавляет нового абонента и проверяет соответствие типа тарифа (только admin).
 func (s *ConsumerService) CreateConsumer(ctx context.Context, actor security.Session, c domain.Consumer) (domain.Consumer, error) {
 	if err := checkAdminActor(actor); err != nil {
 		return domain.Consumer{}, err
@@ -100,12 +140,8 @@ func (s *ConsumerService) CreateConsumer(ctx context.Context, actor security.Ses
 		return domain.Consumer{}, err
 	}
 
-	tariff, err := s.tariffs.GetByID(ctx, c.TariffID)
-	if err != nil {
-		return domain.Consumer{}, fmt.Errorf("verify tariff %s: %w", c.TariffID, err)
-	}
-	if tariff.ConsumerType != c.ConsumerType {
-		return domain.Consumer{}, fmt.Errorf("tariff type %q does not match consumer type %q: %w", tariff.ConsumerType, c.ConsumerType, domain.ErrInvalidInput)
+	if err := s.verifyTariffMatchesConsumer(ctx, c.TariffID, c.ConsumerType); err != nil {
+		return domain.Consumer{}, err
 	}
 
 	created, err := s.consumers.Create(ctx, c)
@@ -115,7 +151,33 @@ func (s *ConsumerService) CreateConsumer(ctx context.Context, actor security.Ses
 	return created, nil
 }
 
-// DeleteConsumer удаляет потребителя по UUID (только admin).
+// UpdateConsumer изменяет данные абонента и проверяет соответствие типа тарифа (только admin).
+func (s *ConsumerService) UpdateConsumer(ctx context.Context, actor security.Session, c domain.Consumer) (domain.Consumer, error) {
+	if err := checkAdminActor(actor); err != nil {
+		return domain.Consumer{}, err
+	}
+	if c.ID == uuid.Nil {
+		return domain.Consumer{}, fmt.Errorf("consumer id must not be nil: %w", domain.ErrInvalidInput)
+	}
+
+	c.Name = strings.TrimSpace(c.Name)
+	c.Address = strings.TrimSpace(c.Address)
+	if err := c.Validate(); err != nil {
+		return domain.Consumer{}, err
+	}
+
+	if err := s.verifyTariffMatchesConsumer(ctx, c.TariffID, c.ConsumerType); err != nil {
+		return domain.Consumer{}, err
+	}
+
+	updated, err := s.consumers.Update(ctx, c)
+	if err != nil {
+		return domain.Consumer{}, fmt.Errorf("update consumer %s: %w", c.ID, err)
+	}
+	return updated, nil
+}
+
+// DeleteConsumer удаляет абонента по UUID (только admin).
 func (s *ConsumerService) DeleteConsumer(ctx context.Context, actor security.Session, id uuid.UUID) error {
 	if err := checkAdminActor(actor); err != nil {
 		return err
@@ -129,46 +191,13 @@ func (s *ConsumerService) DeleteConsumer(ctx context.Context, actor security.Ses
 	return nil
 }
 
-// UpdateAddressByType массово обновляет адрес всем потребителям заданного типа (только admin).
-func (s *ConsumerService) UpdateAddressByType(ctx context.Context, actor security.Session, consumerType domain.ConsumerType, newAddress string) (int64, error) {
-	if err := checkAdminActor(actor); err != nil {
-		return 0, err
-	}
-	if !consumerType.Valid() {
-		return 0, fmt.Errorf("invalid consumer type %q: %w", consumerType, domain.ErrInvalidInput)
-	}
-	newAddress = strings.TrimSpace(newAddress)
-	if newAddress == "" {
-		return 0, domain.ValidationError{Field: "address", Message: "must not be empty"}
-	}
-
-	affected, err := s.consumers.UpdateAddressByType(ctx, consumerType, newAddress)
+func (s *ConsumerService) verifyTariffMatchesConsumer(ctx context.Context, tariffID uuid.UUID, consumerType domain.ConsumerType) error {
+	tariff, err := s.tariffs.GetByID(ctx, tariffID)
 	if err != nil {
-		return 0, fmt.Errorf("update address by type %s: %w", consumerType, err)
+		return fmt.Errorf("verify tariff %s: %w", tariffID, err)
 	}
-	return affected, nil
-}
-
-// DeleteCompaniesByNames удаляет указанные юридические лица по списку наименований (только admin).
-func (s *ConsumerService) DeleteCompaniesByNames(ctx context.Context, actor security.Session, rawNames []string) (int64, error) {
-	if err := checkAdminActor(actor); err != nil {
-		return 0, err
+	if tariff.ConsumerType != consumerType {
+		return fmt.Errorf("tariff type %q does not match consumer type %q: %w", tariff.ConsumerType, consumerType, domain.ErrInvalidInput)
 	}
-
-	cleaned := make([]string, 0, len(rawNames))
-	for _, name := range rawNames {
-		trimmed := strings.TrimSpace(name)
-		if trimmed != "" {
-			cleaned = append(cleaned, trimmed)
-		}
-	}
-	if len(cleaned) == 0 {
-		return 0, domain.ValidationError{Field: "names", Message: "at least one company name is required"}
-	}
-
-	deleted, err := s.consumers.DeleteCompaniesByNames(ctx, cleaned)
-	if err != nil {
-		return 0, fmt.Errorf("delete companies by names: %w", err)
-	}
-	return deleted, nil
+	return nil
 }

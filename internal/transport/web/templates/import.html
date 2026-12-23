@@ -2,19 +2,22 @@
 <h1>Импорт логов трафика</h1>
 
 <section class="card">
-  <p class="muted">Загрузите файл с событиями трафика в формате CSV или JSONL. Некорректные строки будут сохранены в журнал ошибок (DLQ).</p>
+  <p class="muted">
+    Загрузите файл журнала трафика в формате CSV или JSONL.
+    Валидные записи будут переданы в обработку, а повреждённые строки сохранятся в журнал ошибок импорта.
+  </p>
   <form method="post" action="/import" enctype="multipart/form-data" class="stack">
     <label>Формат файла
       <select name="format">
-        <option value="">Определить по расширению</option>
-        <option value="jsonl">JSONL (по одному JSON на строку)</option>
-        <option value="csv">CSV (event_id,consumer_id,event_time,bytes_in,bytes_out,source_node)</option>
+        <option value="">Определить автоматически по расширению</option>
+        <option value="jsonl">JSONL (построчный JSON)</option>
+        <option value="csv">CSV (таблица с заголовком)</option>
       </select>
     </label>
-    <label>Файл
+    <label>Файл журнала
       <input type="file" name="file" accept=".csv,.jsonl,.json" required>
     </label>
-    <button type="submit">Загрузить в конвейер</button>
+    <button type="submit">Загрузить файл</button>
   </form>
 </section>
 {{end}}

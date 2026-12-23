@@ -11,14 +11,17 @@ import (
 const sseKeepAliveInterval = 15 * time.Second
 
 type sseAnomalyPayload struct {
-	ID          string   `json:"id"`
-	ConsumerID  string   `json:"consumer_id"`
-	DetectedAt  string   `json:"detected_at"`
-	AnomalyType string   `json:"anomaly_type"`
-	Severity    string   `json:"severity"`
-	ZScore      *float64 `json:"z_score,omitempty"`
-	Details     string   `json:"details"`
-	Status      string   `json:"status"`
+	ID               string   `json:"id"`
+	ConsumerID       string   `json:"consumer_id"`
+	DetectedAt       string   `json:"detected_at"`
+	AnomalyType      string   `json:"anomaly_type"`
+	AnomalyTypeLabel string   `json:"anomaly_type_label"`
+	Severity         string   `json:"severity"`
+	SeverityLabel    string   `json:"severity_label"`
+	ZScore           *float64 `json:"z_score,omitempty"`
+	Details          string   `json:"details"`
+	Status           string   `json:"status"`
+	StatusLabel      string   `json:"status_label"`
 }
 
 func (s *Server) handleAnomaliesSSE(w http.ResponseWriter, r *http.Request) {
@@ -58,14 +61,17 @@ func (s *Server) handleAnomaliesSSE(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			payload := sseAnomalyPayload{
-				ID:          a.ID.String(),
-				ConsumerID:  a.ConsumerID.String(),
-				DetectedAt:  a.DetectedAt.UTC().Format("02.01.2006 15:04:05"),
-				AnomalyType: string(a.AnomalyType),
-				Severity:    string(a.Severity),
-				ZScore:      a.ZScore,
-				Details:     a.Details,
-				Status:      string(a.Status),
+				ID:               a.ID.String(),
+				ConsumerID:       a.ConsumerID.String(),
+				DetectedAt:       a.DetectedAt.UTC().Format("02.01.2006 15:04"),
+				AnomalyType:      string(a.AnomalyType),
+				AnomalyTypeLabel: anomalyTypeLabel(a.AnomalyType),
+				Severity:         string(a.Severity),
+				SeverityLabel:    severityLabel(a.Severity),
+				ZScore:           a.ZScore,
+				Details:          a.Details,
+				Status:           string(a.Status),
+				StatusLabel:      statusLabel(a.Status),
 			}
 			raw, err := json.Marshal(payload)
 			if err != nil {

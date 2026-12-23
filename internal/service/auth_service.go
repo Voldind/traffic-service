@@ -18,6 +18,7 @@ type UserStore interface {
 	GetByID(ctx context.Context, id uuid.UUID) (domain.User, error)
 	GetByUsername(ctx context.Context, username string) (domain.User, error)
 	UpdatePasswordHash(ctx context.Context, id uuid.UUID, passwordHash string) error
+	UpdateUsername(ctx context.Context, id uuid.UUID, username string) (domain.User, error)
 	List(ctx context.Context) ([]domain.User, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -205,4 +206,32 @@ func (s *AuthService) ChangeOwnPassword(ctx context.Context, actor security.Sess
 
 	s.sessions.DeleteByUserID(actor.UserID)
 	return nil
+}
+
+// UpdateUsername изменяет логин указанного пользователя (только для роли admin).
+func (s *AuthService) UpdateUsername(ctx context.Context, actor security.Session, targetID uuid.UUID, newUsername string) (domain.User, error) {
+	if actor.Role != domain.RoleAdmin {
+		return domain.User{}, domain.ErrForbidden
+	}
+	if targetID == uuid.Nil {
+		return domain.User{}, fmt.Errorf("user id must not be nil: %w", domain.ErrInvalidInput)
+	}
+
+	trimmed := strings.TrimSpace(newUsername)
+	checkUser := domain.User{
+		Username:     trimmed,
+		PasswordHash: "placeholder",
+		Role:         domain.RoleOperator,
+	}
+	if err := checkUser.Validate(); err != nil {
+		return domain.User{}, err
+	}
+
+	updated, err := s.users.UpdateUsername(ctx, targetID, trimmed)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("update username for user %s: %w", targetID, err)
+	}
+
+	s.sessions.DeleteByUserID(targetID)
+	return updated, nil
 }

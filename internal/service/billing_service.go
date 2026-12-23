@@ -30,6 +30,7 @@ type BillingStore interface {
 	LegalAnnualReport(ctx context.Context, year int) ([]domain.LegalAnnualReportRow, error)
 	IndividualExportReport(ctx context.Context, year int) ([]domain.IndividualExportRow, error)
 	DashboardStats(ctx context.Context) (domain.DashboardStats, error)
+	MonthlyTrafficByYear(ctx context.Context, year int) ([]domain.MonthlyTrafficPoint, error)
 }
 
 // BillingService отвечает за расчёт счетов, отчёты и выгрузку по физ. лицам.
@@ -193,4 +194,99 @@ func validateYear(year int) error {
 		return fmt.Errorf("year %d out of range [%d..%d]: %w", year, minReportYear, maxReportYear, domain.ErrInvalidInput)
 	}
 	return nil
+}
+
+// MonthlyTrafficByYear возвращает помесячную динамику трафика за указанный год (operator и admin).
+func (s *BillingService) MonthlyTrafficByYear(ctx context.Context, actor security.Session, year int) ([]domain.MonthlyTrafficPoint, error) {
+	if !actor.Role.Valid() {
+		return nil, domain.ErrUnauthorized
+	}
+	if err := validateYear(year); err != nil {
+		return nil, err
+	}
+	points, err := s.store.MonthlyTrafficByYear(ctx, year)
+	if err != nil {
+		return nil, fmt.Errorf("monthly traffic for %d: %w", year, err)
+	}
+	return points, nil
+}
+
+// WriteLegalCSV формирует CSV-файл выгрузки по юридическим лицам за год (UTF-8 с BOM для Excel).
+func (s *BillingService) WriteLegalCSV(ctx context.Context, actor security.Session, year int, w io.Writer) error {
+	rows, err := s.LegalAnnualReport(ctx, actor, year)
+	if err != nil {
+		return err
+	}
+
+	if _, err := w.Write([]byte("\ufeff")); err != nil {
+		return fmt.Errorf("write csv bom: %w", err)
+	}
+
+	cw := csv.NewWriter(w)
+	cw.Comma = ';'
+
+	if err := cw.Write([]string{"Место", "Предприятие", "Адрес", "Тариф", "Трафик за год (ГБ)", "Доля (%)"}); err != nil {
+		return fmt.Errorf("write legal csv header: %w", err)
+	}
+
+	for _, r := range rows {
+		if err := cw.Write([]string{
+			fmt.Sprintf("%d", r.TrafficRank),
+			r.Name,
+			r.Address,
+			r.TariffName,
+			r.TotalGB.StringFixed(4),
+			r.SharePercent.StringFixed(2),
+		}); err != nil {
+			return fmt.Errorf("write legal csv row for %q: %w", r.Name, err)
+		}
+	}
+
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		return fmt.Errorf("flush legal csv writer: %w", err)
+	}
+	return nil
+}
+
+// BuildAnnualSummary вычисляет годовые KPI по таблицам отчётов и помесячной динамике.
+func BuildAnnualSummary(
+	legal []domain.LegalAnnualReportRow,
+	individuals []domain.IndividualExportRow,
+	monthly []domain.MonthlyTrafficPoint,
+) domain.AnnualSummary {
+	var summary domain.AnnualSummary
+	summary.ConsumersCount = len(legal) + len(individuals)
+
+	for _, r := range legal {
+		summary.LegalGB = summary.LegalGB.Add(r.TotalGB)
+		if r.TotalGB.GreaterThan(summary.TopConsumerGB) {
+			summary.TopConsumerGB = r.TotalGB
+			summary.TopConsumerName = r.Name
+		}
+	}
+
+	for _, r := range individuals {
+		summary.IndividualGB = summary.IndividualGB.Add(r.TotalGB)
+		if r.TotalGB.GreaterThan(summary.TopConsumerGB) {
+			summary.TopConsumerGB = r.TotalGB
+			summary.TopConsumerName = r.Name
+		}
+	}
+
+	summary.TotalGB = summary.LegalGB.Add(summary.IndividualGB)
+	if summary.TotalGB.IsPositive() {
+		hundred := decimal.NewFromInt(100)
+		summary.LegalSharePct = summary.LegalGB.Mul(hundred).Div(summary.TotalGB).Round(1)
+		summary.IndivSharePct = hundred.Sub(summary.LegalSharePct).Round(1)
+	}
+
+	for _, m := range monthly {
+		if m.TotalGB.GreaterThan(summary.PeakMonthGB) {
+			summary.PeakMonthGB = m.TotalGB
+			summary.PeakMonth = m.Month
+		}
+	}
+
+	return summary
 }

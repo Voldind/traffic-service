@@ -12,41 +12,55 @@
   </form>
 </div>
 
-<section class="card">
-  <table>
-    <thead>
-      <tr>
-        <th>Время (UTC)</th>
-        <th>Тип</th>
-        <th>Уровень</th>
-        <th>Описание</th>
-        <th>Статус</th>
-        <th>Действие</th>
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Data.Anomalies}}
-      <tr>
-        <td>{{formatTime .DetectedAt}}</td>
-        <td>{{anomalyTypeLabel .AnomalyType}}</td>
-        <td><span class="badge badge-{{.Severity}}">{{.Severity}}</span></td>
-        <td>{{.Details}}</td>
-        <td>{{statusLabel .Status}}</td>
-        <td>
-          <form method="post" action="/anomalies/{{.ID}}/status" class="inline-form">
-            <select name="status">
-              <option value="open" {{if eq .Status "open"}}selected{{end}}>Открыт</option>
-              <option value="acknowledged" {{if eq .Status "acknowledged"}}selected{{end}}>В работе</option>
-              <option value="resolved" {{if eq .Status "resolved"}}selected{{end}}>Закрыт</option>
-            </select>
-            <button type="submit">Сохранить</button>
-          </form>
-        </td>
-      </tr>
-      {{else}}
-      <tr><td colspan="6" class="muted">Инцидентов не найдено</td></tr>
-      {{end}}
-    </tbody>
-  </table>
+<section class="card" data-table-widget>
+  <div class="table-toolbar">
+    <input type="search" data-table-search placeholder="Поиск по описанию, типу или уровню...">
+    <div class="table-toolbar-right">
+      <span data-table-count></span>
+      <select data-table-limit>
+        <option value="10">По 10</option>
+        <option value="25" selected>По 25</option>
+        <option value="50">По 50</option>
+        <option value="0">Все</option>
+      </select>
+    </div>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Время (UTC)</th>
+          <th>Тип</th>
+          <th>Уровень</th>
+          <th>Описание</th>
+          <th>Статус</th>
+          <th>Действие</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Data.Anomalies}}
+        <tr>
+          <td>{{formatTime .DetectedAt}}</td>
+          <td>{{anomalyTypeLabel .AnomalyType}}</td>
+          <td><span class="badge badge-{{.Severity}}">{{severityLabel .Severity}}</span></td>
+          <td>{{.Details}}</td>
+          <td>{{statusLabel .Status}}</td>
+          <td>
+            <form method="post" action="/anomalies/{{.ID}}/status" class="inline-form">
+              <select name="status">
+                <option value="open" {{if eq .Status "open"}}selected{{end}}>Открыт</option>
+                <option value="acknowledged" {{if eq .Status "acknowledged"}}selected{{end}}>В работе</option>
+                <option value="resolved" {{if eq .Status "resolved"}}selected{{end}}>Закрыт</option>
+              </select>
+              <button type="submit">Сохранить</button>
+            </form>
+          </td>
+        </tr>
+        {{else}}
+        <tr data-empty-row="1"><td colspan="6" class="muted">Инцидентов не найдено</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
 </section>
 {{end}}
