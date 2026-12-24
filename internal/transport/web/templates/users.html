@@ -2,50 +2,64 @@
 <h1>Пользователи системы</h1>
 
 <div class="grid-2">
-  <section class="card">
+  <section class="card" data-table-widget>
     <h2>Учётные записи</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Логин</th>
-          <th>Роль</th>
-          <th>Создан</th>
-          <th>Действие</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .Data}}
-        <tr>
-          <td>{{.Username}}</td>
-          <td>{{.Role}}</td>
-          <td>{{formatTime .CreatedAt}}</td>
-          <td>
-            <form method="post" action="/users/{{.ID}}/password" class="inline-form">
-              <input type="password" name="password" minlength="8" placeholder="Новый пароль" required>
-              <button type="submit">Сменить</button>
-            </form>
-            {{if ne .ID $.Session.UserID}}
-            <form method="post" action="/users/{{.ID}}/delete">
-              <button type="submit" class="btn-danger">Удалить</button>
-            </form>
-            {{else}}
-            <span class="muted">Текущий</span>
-            {{end}}
-          </td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
+    <div class="table-toolbar">
+      <input type="search" data-table-search placeholder="Поиск по логину или роли...">
+      <div class="table-toolbar-right">
+        <span data-table-count></span>
+        <select data-table-limit>
+          <option value="10">По 10</option>
+          <option value="25" selected>По 25</option>
+          <option value="50">По 50</option>
+          <option value="0">Все</option>
+        </select>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Логин</th>
+            <th>Роль</th>
+            <th>Создан</th>
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Data}}
+          <tr>
+            <td>{{.Username}}</td>
+            <td>{{if eq .Role "admin"}}Администратор{{else}}Оператор{{end}}</td>
+            <td>{{formatTime .CreatedAt}}</td>
+            <td>
+              <button type="button"
+                class="btn-secondary js-edit-user"
+                data-id="{{.ID}}"
+                data-username="{{.Username}}">
+                Изменить
+              </button>
+            </td>
+          </tr>
+          {{else}}
+          <tr data-empty-row="1"><td colspan="4" class="muted">Других пользователей пока нет</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <section class="card">
     <h2>Добавить пользователя</h2>
     <form method="post" action="/users" class="stack">
-      <label>Логин
+      <label>Логин (минимум 3 символа)
         <input type="text" name="username" minlength="3" required>
       </label>
       <label>Пароль (минимум 8 символов)
-        <input type="password" name="password" minlength="8" required>
+        <input type="password" name="password" minlength="8" autocomplete="new-password" required>
+      </label>
+      <label>Повторите пароль
+        <input type="password" name="confirm_password" minlength="8" autocomplete="new-password" required>
       </label>
       <label>Роль
         <select name="role">
@@ -57,4 +71,65 @@
     </form>
   </section>
 </div>
+
+<dialog id="user-edit-modal" class="modal">
+  <h2>Редактировать пользователя</h2>
+
+  <form method="post" id="user-username-form" class="stack">
+    <label>Имя пользователя (логин)
+      <input type="text" name="username" id="edit-user-username" minlength="3" required>
+    </label>
+    <button type="submit">Сохранить имя</button>
+  </form>
+
+  <hr class="modal-divider">
+
+  <form method="post" id="user-password-form" class="stack">
+    <label>Новый пароль (минимум 8 символов)
+      <input type="password" name="new_password" id="edit-user-pass1" minlength="8" autocomplete="new-password" required>
+    </label>
+    <label>Повторите новый пароль
+      <input type="password" name="confirm_password" id="edit-user-pass2" minlength="8" autocomplete="new-password" required>
+    </label>
+    <button type="submit">Установить новый пароль</button>
+  </form>
+
+  <hr class="modal-divider">
+
+  <div class="row-between">
+    <form method="post" id="user-delete-form" data-confirm="Удалить этого пользователя?">
+      <button type="submit" class="btn-danger">Удалить пользователя</button>
+    </form>
+    <button type="button" class="btn-secondary" data-modal-close>Закрыть</button>
+  </div>
+</dialog>
+
+<script>
+(function () {
+  const modal = document.getElementById("user-edit-modal");
+  const usernameForm = document.getElementById("user-username-form");
+  const passwordForm = document.getElementById("user-password-form");
+  const deleteForm = document.getElementById("user-delete-form");
+  const usernameInput = document.getElementById("edit-user-username");
+  const pass1 = document.getElementById("edit-user-pass1");
+  const pass2 = document.getElementById("edit-user-pass2");
+
+  document.querySelectorAll(".js-edit-user").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.id;
+      const username = btn.dataset.username;
+
+      usernameForm.action = "/users/" + id + "/username";
+      passwordForm.action = "/users/" + id + "/password";
+      deleteForm.action = "/users/" + id + "/delete";
+      deleteForm.dataset.confirm = "Удалить пользователя «" + username + "»?";
+
+      usernameInput.value = username;
+      pass1.value = "";
+      pass2.value = "";
+      modal.showModal();
+    });
+  });
+})();
+</script>
 {{end}}

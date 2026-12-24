@@ -207,3 +207,69 @@ func TestAuthServiceChangeOwnPassword(t *testing.T) {
 		t.Errorf("Login(new password) error = %v", err)
 	}
 }
+
+func (s *stubUserStore) UpdateUsername(_ context.Context, id uuid.UUID, username string) (domain.User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for otherID, existing := range s.users {
+		if otherID != id && existing.Username == username {
+			return domain.User{}, domain.ErrConflict
+		}
+	}
+	u, ok := s.users[id]
+	if !ok {
+		return domain.User{}, domain.ErrNotFound
+	}
+	u.Username = username
+	s.users[id] = u
+	return u, nil
+}
+
+func TestAuthServiceUpdateUsername(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	store := newStubUserStore()
+	sessions := security.NewSessionManager(time.Hour, false)
+	auth := service.NewAuthService(store, sessions)
+
+	if err := auth.EnsureDefaultAdmin(ctx, "admin", "admin-pass-123"); err != nil {
+		t.Fatalf("EnsureDefaultAdmin() error = %v", err)
+	}
+	adminSess, err := auth.Login(ctx, "admin", "admin-pass-123")
+	if err != nil {
+		t.Fatalf("Login(admin) error = %v", err)
+	}
+
+	op, err := auth.CreateUser(ctx, adminSess, "operator1", "op-pass-123", domain.RoleOperator)
+	if err != nil {
+		t.Fatalf("CreateUser() error = %v", err)
+	}
+	opSess, err := auth.Login(ctx, "operator1", "op-pass-123")
+	if err != nil {
+		t.Fatalf("Login(op) error = %v", err)
+	}
+
+	// Оператор не может менять логины -> ErrForbidden.
+	if _, err := auth.UpdateUsername(ctx, opSess, op.ID, "newop"); !errors.Is(err, domain.ErrForbidden) {
+		t.Errorf("operator UpdateUsername error = %v, want ErrForbidden", err)
+	}
+
+	// Занятый логин -> ErrConflict.
+	if _, err := auth.UpdateUsername(ctx, adminSess, op.ID, "admin"); !errors.Is(err, domain.ErrConflict) {
+		t.Errorf("duplicate UpdateUsername error = %v, want ErrConflict", err)
+	}
+
+	// Успешная смена логина отзывает старую сессию пользователя.
+	updated, err := auth.UpdateUsername(ctx, adminSess, op.ID, "operator_new")
+	if err != nil {
+		t.Fatalf("UpdateUsername() error = %v", err)
+	}
+	if updated.Username != "operator_new" {
+		t.Errorf("Username = %q, want operator_new", updated.Username)
+	}
+	if _, err := auth.Authenticate(opSess.Token); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Errorf("old operator session must be revoked, got err = %v", err)
+	}
+}

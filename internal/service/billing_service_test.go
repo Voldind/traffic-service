@@ -103,6 +103,7 @@ func TestCalculateInvoiceAmountsTable(t *testing.T) {
 }
 
 type stubBillingStore struct {
+	legal       []domain.LegalAnnualReportRow
 	generated   []domain.Invoice
 	individuals []domain.IndividualExportRow
 	conflict    bool
@@ -129,6 +130,9 @@ func (s *stubBillingStore) ListInvoiceViews(_ context.Context, _ int) ([]domain.
 }
 
 func (s *stubBillingStore) LegalAnnualReport(_ context.Context, _ int) ([]domain.LegalAnnualReportRow, error) {
+	return s.legal, nil
+}
+func (s *stubBillingStore) MonthlyTrafficByYear(_ context.Context, _ int) ([]domain.MonthlyTrafficPoint, error) {
 	return nil, nil
 }
 
@@ -194,11 +198,61 @@ func TestBillingServiceRBACAndIndividualsCSV(t *testing.T) {
 		t.Errorf("unexpected CSV output: %q", csvText)
 	}
 
-	// Проверка прав на удаление счёта. 
+	// Проверка прав на удаление счёта.
 	if err := svc.DeleteInvoice(ctx, opSess, uuid.New()); !errors.Is(err, domain.ErrForbidden) {
 		t.Errorf("operator DeleteInvoice error = %v, want ErrForbidden", err)
 	}
 	if err := svc.DeleteInvoice(ctx, adminSess, uuid.New()); err != nil {
 		t.Errorf("admin DeleteInvoice error = %v", err)
+	}
+}
+
+func TestBuildAnnualSummaryAndLegalCSV(t *testing.T) {
+	t.Parallel()
+
+	legal := []domain.LegalAnnualReportRow{
+		{
+			ConsumerID:   uuid.New(),
+			Name:         "ООО СибТелеком",
+			Address:      "пр. Маркса, 20",
+			TariffName:   "Бизнес Старт",
+			TotalGB:      decimal.RequireFromString("75.0000"),
+			TrafficRank:  1,
+			SharePercent: decimal.RequireFromString("100.00"),
+		},
+	}
+	individuals := []domain.IndividualExportRow{
+		{
+			ConsumerID: uuid.New(),
+			Name:       "Иванов И.И.",
+			Address:    "ул. Ленина, 12",
+			TariffName: "Домашний Базовый",
+			TotalGB:    decimal.RequireFromString("25.0000"),
+		},
+	}
+	monthly := []domain.MonthlyTrafficPoint{
+		{Month: 11, LegalGB: decimal.NewFromInt(20), IndividualGB: decimal.NewFromInt(5), TotalGB: decimal.NewFromInt(25)},
+		{Month: 12, LegalGB: decimal.NewFromInt(55), IndividualGB: decimal.NewFromInt(20), TotalGB: decimal.NewFromInt(75)},
+	}
+
+	summary := service.BuildAnnualSummary(legal, individuals, monthly)
+	if summary.TotalGB.StringFixed(2) != "100.00" || summary.LegalSharePct.StringFixed(1) != "75.0" || summary.IndivSharePct.StringFixed(1) != "25.0" {
+		t.Errorf("unexpected totals/shares: %+v", summary)
+	}
+	if summary.PeakMonth != 12 || summary.TopConsumerName != "ООО СибТелеком" {
+		t.Errorf("unexpected peak/leader: %+v", summary)
+	}
+
+	store := &stubBillingStore{legal: legal}
+	svc := service.NewBillingService(store)
+	opSess := security.Session{UserID: uuid.New(), Username: "op", Role: domain.RoleOperator}
+
+	var buf bytes.Buffer
+	if err := svc.WriteLegalCSV(context.Background(), opSess, 2026, &buf); err != nil {
+		t.Fatalf("WriteLegalCSV() error = %v", err)
+	}
+	csvText := buf.String()
+	if !strings.Contains(csvText, "ООО СибТелеком") || !strings.Contains(csvText, "75.0000") || !strings.Contains(csvText, "100.00") {
+		t.Errorf("unexpected legal CSV output: %q", csvText)
 	}
 }

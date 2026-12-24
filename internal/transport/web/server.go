@@ -2,24 +2,19 @@ package web
 
 import (
 	"bytes"
-	"context"
 	"embed"
 	"errors"
 	"fmt"
 	"html/template"
-	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
 
-	"github.com/google/uuid"
-
 	"traffic-service/internal/domain"
 	"traffic-service/internal/security"
 	"traffic-service/internal/service"
-	"traffic-service/internal/storage/postgres"
 )
 
 //go:embed templates/*.html
@@ -28,52 +23,6 @@ var templatesFS embed.FS
 //go:embed static/*
 var staticFS embed.FS
 
-// AuthService описывает контракт аутентификации и управления пользователями.
-type AuthService interface {
-	Login(ctx context.Context, username, plainPassword string) (security.Session, error)
-	Logout(token string)
-	ChangeOwnPassword(ctx context.Context, actor security.Session, oldPlainPassword, newPlainPassword string) error
-	ChangePassword(ctx context.Context, actor security.Session, targetID uuid.UUID, newPlainPassword string) error
-	Authenticate(token string) (security.Session, error)
-	CreateUser(ctx context.Context, actor security.Session, username, plainPassword string, role domain.UserRole) (domain.User, error)
-	ListUsers(ctx context.Context, actor security.Session) ([]domain.User, error)
-	DeleteUser(ctx context.Context, actor security.Session, targetID uuid.UUID) error
-}
-
-// ConsumerService описывает контракт управления потребителями и тарифами.
-type ConsumerService interface {
-	ListTariffs(ctx context.Context, actor security.Session) ([]domain.Tariff, error)
-	CreateTariff(ctx context.Context, actor security.Session, t domain.Tariff) (domain.Tariff, error)
-	ListConsumers(ctx context.Context, actor security.Session, filter postgres.ConsumerFilter) ([]domain.Consumer, error)
-	CreateConsumer(ctx context.Context, actor security.Session, c domain.Consumer) (domain.Consumer, error)
-	DeleteConsumer(ctx context.Context, actor security.Session, id uuid.UUID) error
-	UpdateAddressByType(ctx context.Context, actor security.Session, consumerType domain.ConsumerType, newAddress string) (int64, error)
-	DeleteCompaniesByNames(ctx context.Context, actor security.Session, rawNames []string) (int64, error)
-}
-
-// BillingService описывает контракт биллинга, KPI и отчётов.
-type BillingService interface {
-	DeleteInvoice(ctx context.Context, actor security.Session, id uuid.UUID) error
-	GenerateMonthlyInvoices(ctx context.Context, actor security.Session, year int, month time.Month) ([]domain.Invoice, error)
-	ListInvoices(ctx context.Context, actor security.Session, limit int) ([]domain.InvoiceView, error)
-	LegalAnnualReport(ctx context.Context, actor security.Session, year int) ([]domain.LegalAnnualReportRow, error)
-	IndividualExportReport(ctx context.Context, actor security.Session, year int) ([]domain.IndividualExportRow, error)
-	WriteIndividualsCSV(ctx context.Context, actor security.Session, year int, w io.Writer) error
-	DashboardStats(ctx context.Context, actor security.Session) (domain.DashboardStats, error)
-}
-
-// AnomalyService описывает контракт просмотра и смены статуса инцидентов.
-type AnomalyService interface {
-	List(ctx context.Context, actor security.Session, status domain.AnomalyStatus, limit int) ([]domain.Anomaly, error)
-	UpdateStatus(ctx context.Context, actor security.Session, id uuid.UUID, status domain.AnomalyStatus) error
-}
-
-// ImportService описывает контракт массовой загрузки CSV / JSONL.
-type ImportService interface {
-	ImportJSONL(ctx context.Context, actor security.Session, r io.Reader) (service.ImportReport, error)
-	ImportCSV(ctx context.Context, actor security.Session, r io.Reader) (service.ImportReport, error)
-}
-
 // AnomalyStreamBroker описывает подписку на живую ленту аномалий (SSE).
 type AnomalyStreamBroker interface {
 	Subscribe() (<-chan domain.Anomaly, func())
@@ -81,12 +30,12 @@ type AnomalyStreamBroker interface {
 
 // Deps объединяет зависимости веб-слоя.
 type Deps struct {
-	Auth           AuthService
+	Auth           *service.AuthService
 	Sessions       *security.SessionManager
-	Consumers      ConsumerService
-	Billing        BillingService
-	Anomalies      AnomalyService
-	Import         ImportService
+	Consumers      *service.ConsumerService
+	Billing        *service.BillingService
+	Anomalies      *service.AnomalyService
+	Import         *service.ImportService
 	SSE            AnomalyStreamBroker
 	MaxImportBytes int64
 	Logger         *slog.Logger
@@ -132,36 +81,10 @@ func NewServer(deps Deps) (*Server, error) {
 			}
 			return t.UTC().Format("01.2006")
 		},
-		"consumerTypeLabel": func(ct domain.ConsumerType) string {
-			if ct == domain.ConsumerLegal {
-				return "Юр. лицо"
-			}
-			return "Физ. лицо"
-		},
-		"anomalyTypeLabel": func(at domain.AnomalyType) string {
-			switch at {
-			case domain.AnomalyTrafficSpike:
-				return "Всплеск трафика"
-			case domain.AnomalyNightLegalActivity:
-				return "Ночная активность юр. лица"
-			case domain.AnomalyQuotaExceeded:
-				return "Превышение квоты"
-			default:
-				return string(at)
-			}
-		},
-		"statusLabel": func(st domain.AnomalyStatus) string {
-			switch st {
-			case domain.AnomalyOpen:
-				return "Открыт"
-			case domain.AnomalyAcknowledged:
-				return "В работе"
-			case domain.AnomalyResolved:
-				return "Закрыт"
-			default:
-				return string(st)
-			}
-		},
+		"consumerTypeLabel": consumerTypeLabel,
+		"anomalyTypeLabel":  anomalyTypeLabel,
+		"severityLabel":     severityLabel,
+		"statusLabel":       statusLabel,
 	}
 
 	pages := []string{
@@ -200,7 +123,6 @@ func NewServer(deps Deps) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	// Статика (CSS).
 	staticSub, err := fs.Sub(staticFS, "static")
 	if err == nil {
 		mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticSub))))
@@ -221,32 +143,35 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	// Доступно всем авторизованным (operator и admin).
+	mux.Handle("POST /logout", auth(s.handleLogout))
 	mux.Handle("GET /profile", auth(s.handleProfilePage))
 	mux.Handle("POST /profile/password", auth(s.handleProfilePasswordChange))
-	mux.Handle("POST /logout", auth(s.handleLogout))
 	mux.Handle("GET /{$}", auth(s.handleDashboard))
 	mux.Handle("GET /consumers", auth(s.handleConsumersPage))
 	mux.Handle("GET /billing", auth(s.handleBillingPage))
 	mux.Handle("GET /reports", auth(s.handleReportsPage))
+	mux.Handle("GET /reports/legal.csv", auth(s.handleLegalCSV))
 	mux.Handle("GET /reports/individuals.csv", auth(s.handleIndividualsCSV))
 	mux.Handle("GET /anomalies", auth(s.handleAnomaliesPage))
 	mux.Handle("POST /anomalies/{id}/status", auth(s.handleAnomalyStatusUpdate))
 	mux.Handle("GET /api/v1/anomalies/stream", authAPI(s.handleAnomaliesSSE))
 
 	// Только для администратора (admin).
+	mux.Handle("POST /consumers", adminOnly(s.handleConsumerCreate))
+	mux.Handle("POST /consumers/{id}/update", adminOnly(s.handleConsumerUpdate))
+	mux.Handle("POST /consumers/{id}/delete", adminOnly(s.handleConsumerDelete))
+	mux.Handle("POST /tariffs", adminOnly(s.handleTariffCreate))
+	mux.Handle("POST /tariffs/{id}/update", adminOnly(s.handleTariffUpdate))
+	mux.Handle("POST /tariffs/{id}/delete", adminOnly(s.handleTariffDelete))
+	mux.Handle("POST /billing/generate", adminOnly(s.handleBillingGenerate))
 	mux.Handle("POST /billing/{id}/confirm", adminOnly(s.handleBillingConfirm))
 	mux.Handle("POST /billing/{id}/cancel", adminOnly(s.handleBillingCancel))
-	mux.Handle("POST /users/{id}/password", adminOnly(s.handleUserPasswordChange))
-	mux.Handle("POST /consumers", adminOnly(s.handleConsumerCreate))
-	mux.Handle("POST /consumers/{id}/delete", adminOnly(s.handleConsumerDelete))
-	mux.Handle("POST /consumers/addresses", adminOnly(s.handleUpdateAddresses))
-	mux.Handle("POST /consumers/delete-companies", adminOnly(s.handleDeleteCompanies))
-	mux.Handle("POST /tariffs", adminOnly(s.handleTariffCreate))
-	mux.Handle("POST /billing/generate", adminOnly(s.handleBillingGenerate))
 	mux.Handle("GET /import", adminOnly(s.handleImportPage))
 	mux.Handle("POST /import", adminOnly(s.handleImportSubmit))
 	mux.Handle("GET /users", adminOnly(s.handleUsersPage))
 	mux.Handle("POST /users", adminOnly(s.handleUserCreate))
+	mux.Handle("POST /users/{id}/username", adminOnly(s.handleUserUsernameUpdate))
+	mux.Handle("POST /users/{id}/password", adminOnly(s.handleUserPasswordUpdate))
 	mux.Handle("POST /users/{id}/delete", adminOnly(s.handleUserDelete))
 
 	return mux
@@ -301,6 +226,54 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, sta
 	w.WriteHeader(status)
 	if _, err := buf.WriteTo(w); err != nil {
 		s.logger.Warn("write rendered page failed", slog.String("page", page), slog.Any("error", err))
+	}
+}
+
+func consumerTypeLabel(ct domain.ConsumerType) string {
+	if ct == domain.ConsumerLegal {
+		return "Юр. лицо"
+	}
+	return "Физ. лицо"
+}
+
+func anomalyTypeLabel(at domain.AnomalyType) string {
+	switch at {
+	case domain.AnomalyTrafficSpike:
+		return "Всплеск трафика"
+	case domain.AnomalyNightLegalActivity:
+		return "Ночная активность юр. лица"
+	case domain.AnomalyQuotaExceeded:
+		return "Превышение квоты"
+	default:
+		return string(at)
+	}
+}
+
+func severityLabel(sev domain.AnomalySeverity) string {
+	switch sev {
+	case domain.SeverityLow:
+		return "Низкий"
+	case domain.SeverityMedium:
+		return "Средний"
+	case domain.SeverityHigh:
+		return "Высокий"
+	case domain.SeverityCritical:
+		return "Критический"
+	default:
+		return string(sev)
+	}
+}
+
+func statusLabel(st domain.AnomalyStatus) string {
+	switch st {
+	case domain.AnomalyOpen:
+		return "Открыт"
+	case domain.AnomalyAcknowledged:
+		return "В работе"
+	case domain.AnomalyResolved:
+		return "Закрыт"
+	default:
+		return string(st)
 	}
 }
 

@@ -198,35 +198,3 @@ func (r *ConsumerRepository) List(ctx context.Context, filter ConsumerFilter) ([
 
 	return result, nil
 }
-
-// UpdateAddressByType массово меняет адрес всем потребителям заданного типа (операция варианта №60).
-func (r *ConsumerRepository) UpdateAddressByType(ctx context.Context, consumerType domain.ConsumerType, newAddress string) (int64, error) {
-	const q = `
-		UPDATE consumers
-		SET address = $2, updated_at = now()
-		WHERE consumer_type = $1`
-
-	tag, err := r.pool.Exec(ctx, q, consumerType, newAddress)
-	if err != nil {
-		return 0, mapPGError(err, "update addresses by consumer type")
-	}
-	return tag.RowsAffected(), nil
-}
-
-// DeleteCompaniesByNames удаляет указанные юридические лица по списку наименований (операция варианта №60).
-func (r *ConsumerRepository) DeleteCompaniesByNames(ctx context.Context, names []string) (int64, error) {
-	if len(names) == 0 {
-		return 0, nil
-	}
-
-	const q = `
-		DELETE FROM consumers
-		WHERE consumer_type = 'legal'
-		  AND name = ANY($1)`
-
-	tag, err := r.pool.Exec(ctx, q, names)
-	if err != nil {
-		return 0, mapPGError(err, "delete companies by names")
-	}
-	return tag.RowsAffected(), nil
-}

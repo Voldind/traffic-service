@@ -10,41 +10,58 @@
   <div class="kpi"><span class="kpi-label">Ошибки импорта (DLQ)</span><strong>{{.Data.Stats.RejectedCount}}</strong></div>
 </div>
 
-<section class="card">
+<section class="card" data-table-widget id="dashboard-anomalies-widget">
   <div class="row-between">
     <h2>Последние инциденты (в реальном времени)</h2>
     <span id="sse-status" class="badge">Подключение...</span>
   </div>
-  <table>
-    <thead>
-      <tr>
-        <th>Время (UTC)</th>
-        <th>Тип</th>
-        <th>Уровень</th>
-        <th>Описание</th>
-        <th>Статус</th>
-      </tr>
-    </thead>
-    <tbody id="live-anomalies">
-      {{range .Data.Anomalies}}
-      <tr>
-        <td>{{formatTime .DetectedAt}}</td>
-        <td>{{anomalyTypeLabel .AnomalyType}}</td>
-        <td><span class="badge badge-{{.Severity}}">{{.Severity}}</span></td>
-        <td>{{.Details}}</td>
-        <td>{{statusLabel .Status}}</td>
-      </tr>
-      {{else}}
-      <tr id="empty-row"><td colspan="5" class="muted">Инцидентов пока нет</td></tr>
-      {{end}}
-    </tbody>
-  </table>
+
+  <div class="table-toolbar">
+    <input type="search" data-table-search placeholder="Поиск по типу, описанию или статусу...">
+    <div class="table-toolbar-right">
+      <span data-table-count></span>
+      <select data-table-limit>
+        <option value="10" selected>По 10</option>
+        <option value="25">По 25</option>
+        <option value="50">По 50</option>
+        <option value="0">Все</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Время (UTC)</th>
+          <th>Тип</th>
+          <th>Уровень</th>
+          <th>Описание</th>
+          <th>Статус</th>
+        </tr>
+      </thead>
+      <tbody id="live-anomalies">
+        {{range .Data.Anomalies}}
+        <tr>
+          <td>{{formatTime .DetectedAt}}</td>
+          <td>{{anomalyTypeLabel .AnomalyType}}</td>
+          <td><span class="badge badge-{{.Severity}}">{{severityLabel .Severity}}</span></td>
+          <td>{{.Details}}</td>
+          <td>{{statusLabel .Status}}</td>
+        </tr>
+        {{else}}
+        <tr id="empty-row" data-empty-row="1"><td colspan="5" class="muted">Инцидентов пока нет</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <script>
 (function () {
   const statusEl = document.getElementById("sse-status");
   const tbody = document.getElementById("live-anomalies");
+  const widget = document.getElementById("dashboard-anomalies-widget");
   const es = new EventSource("/api/v1/anomalies/stream");
   es.onopen = () => { statusEl.textContent = "Онлайн (SSE)"; };
   es.onerror = () => { statusEl.textContent = "Переподключение..."; };
@@ -52,13 +69,29 @@
     const a = JSON.parse(e.data);
     const empty = document.getElementById("empty-row");
     if (empty) empty.remove();
+
     const tr = document.createElement("tr");
-    [a.detected_at, a.anomaly_type, a.severity, a.details, a.status].forEach((val) => {
+    const cells = [
+      { text: a.detected_at },
+      { text: a.anomaly_type_label || a.anomaly_type },
+      { badge: a.severity_label || a.severity, cls: "badge badge-" + a.severity },
+      { text: a.details },
+      { text: a.status_label || a.status },
+    ];
+    cells.forEach((c) => {
       const td = document.createElement("td");
-      td.textContent = val;
+      if (c.badge) {
+        const span = document.createElement("span");
+        span.className = c.cls;
+        span.textContent = c.badge;
+        td.appendChild(span);
+      } else {
+        td.textContent = c.text;
+      }
       tr.appendChild(td);
     });
     tbody.prepend(tr);
+    if (widget && widget._refreshTable) widget._refreshTable();
   });
 })();
 </script>

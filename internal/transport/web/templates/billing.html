@@ -16,50 +16,62 @@
 </section>
 {{end}}
 
-<section class="card">
+<section class="card" data-table-widget>
   <h2>Выставленные счета</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Период</th>
-        <th>Абонент</th>
-        <th>Тип</th>
-        <th>Тариф</th>
-        <th>Трафик (ГБ)</th>
-        <th>Перерасход (ГБ)</th>
-        <th>Итого (руб.)</th>
-        {{if .IsAdmin}}<th>Действия</th>{{end}}
-      </tr>
-    </thead>
-    <tbody>
-      {{range .Data.Invoices}}
-      <tr>
-        <td>{{formatMonth .PeriodMonth}}</td>
-        <td>{{.ConsumerName}}</td>
-        <td>{{consumerTypeLabel .ConsumerType}}</td>
-        <td>{{.TariffName}}</td>
-        <td>{{.TotalGB.StringFixed 4}}</td>
-        <td>{{.OverageGB.StringFixed 4}}</td>
-        <td><strong>{{.TotalAmount.StringFixed 2}}</strong></td>
-        {{if $.IsAdmin}}
-        <td>
-          <div class="actions">
-            <form method="post" action="/billing/{{.ID}}/confirm">
-              <button type="submit" class="btn-ok">Подтвердить</button>
-            </form>
-            <form method="post" action="/billing/{{.ID}}/cancel">
-              <button type="submit" class="btn-danger">Отменить</button>
-            </form>
-          </div>
-        </td>
+  <div class="table-toolbar">
+    <input type="search" data-table-search placeholder="Поиск по абоненту, тарифу или периоду...">
+    <div class="table-toolbar-right">
+      <span data-table-count></span>
+      <select data-table-limit>
+        <option value="10">По 10</option>
+        <option value="25" selected>По 25</option>
+        <option value="50">По 50</option>
+        <option value="0">Все</option>
+      </select>
+    </div>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Период</th>
+          <th>Абонент</th>
+          <th>Тип</th>
+          <th>Тариф</th>
+          <th>Трафик (ГБ)</th>
+          <th>Перерасход (ГБ)</th>
+          <th>Итого (руб.)</th>
+          {{if .IsAdmin}}<th>Действия</th>{{end}}
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Data.Invoices}}
+        <tr>
+          <td>{{formatMonth .PeriodMonth}}</td>
+          <td>{{.ConsumerName}}</td>
+          <td>{{consumerTypeLabel .ConsumerType}}</td>
+          <td>{{.TariffName}}</td>
+          <td>{{.TotalGB.StringFixed 4}}</td>
+          <td>{{.OverageGB.StringFixed 4}}</td>
+          <td><strong>{{.TotalAmount.StringFixed 2}}</strong></td>
+          {{if $.IsAdmin}}
+          <td>
+            <div class="actions">
+              <form method="post" action="/billing/{{.ID}}/confirm" data-confirm="Подтвердить и отправить счёт абонента «{{.ConsumerName}}» за {{formatMonth .PeriodMonth}}?">
+                <button type="submit" class="btn-ok">Подтвердить</button>
+              </form>
+              <form method="post" action="/billing/{{.ID}}/cancel" data-confirm="Отменить и удалить счёт абонента «{{.ConsumerName}}» за {{formatMonth .PeriodMonth}}?">
+                <button type="submit" class="btn-danger">Отменить</button>
+              </form>
+            </div>
+          </td>
+          {{end}}
+        </tr>
+        {{else}}
+        <tr data-empty-row="1"><td colspan="{{if .IsAdmin}}8{{else}}7{{end}}" class="muted">Счетов пока нет</td></tr>
         {{end}}
-      </tr>
-      {{else}}
-      <tr>
-        <td colspan="{{if .IsAdmin}}8{{else}}7{{end}}" class="muted">Счетов пока нет</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
+      </tbody>
+    </table>
+  </div>
 </section>
 {{end}}

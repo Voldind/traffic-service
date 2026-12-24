@@ -122,3 +122,33 @@ func (r *TariffRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	return nil
 }
+
+// Update обновляет название, лимит и расценки существующего тарифного плана.
+func (r *TariffRepository) Update(ctx context.Context, t domain.Tariff) (domain.Tariff, error) {
+	const q = `
+		UPDATE tariffs
+		SET name = $2,
+		    monthly_limit_gb = $3,
+		    base_price = $4,
+		    overage_price_per_gb = $5
+		WHERE id = $1
+		RETURNING id, name, consumer_type, monthly_limit_gb, base_price, overage_price_per_gb, created_at`
+
+	var updated domain.Tariff
+	err := r.pool.QueryRow(ctx, q,
+		t.ID, t.Name, t.MonthlyLimitGB, t.BasePrice, t.OveragePricePerGB,
+	).Scan(
+		&updated.ID,
+		&updated.Name,
+		&updated.ConsumerType,
+		&updated.MonthlyLimitGB,
+		&updated.BasePrice,
+		&updated.OveragePricePerGB,
+		&updated.CreatedAt,
+	)
+	if err != nil {
+		return domain.Tariff{}, mapPGError(err, "update tariff")
+	}
+
+	return updated, nil
+}

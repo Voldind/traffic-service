@@ -52,3 +52,25 @@ type ConsumerBillingUsage struct {
 	TotalBytes int64
 	Period     time.Time
 }
+
+// MonthlyTrafficPoint хранит объём трафика (ГБ) за один месяц выбранного года.
+type MonthlyTrafficPoint struct {
+	Month        int // 1..12
+	LegalGB      decimal.Decimal
+	IndividualGB decimal.Decimal
+	TotalGB      decimal.Decimal
+}
+
+// AnnualSummary содержит сводные показатели отчёта за год.
+type AnnualSummary struct {
+	TotalGB         decimal.Decimal
+	LegalGB         decimal.Decimal
+	IndividualGB    decimal.Decimal
+	LegalSharePct   decimal.Decimal
+	IndivSharePct   decimal.Decimal
+	PeakMonth       int // 1..12, 0 если трафика за год нет
+	PeakMonthGB     decimal.Decimal
+	TopConsumerName string
+	TopConsumerGB   decimal.Decimal
+	ConsumersCount  int
+}

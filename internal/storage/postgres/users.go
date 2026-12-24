@@ -139,3 +139,26 @@ func (r *UserRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	}
 	return nil
 }
+
+// UpdateUsername меняет логин пользователя. При совпадении с уже занятым логином возвращает domain.ErrConflict.
+func (r *UserRepository) UpdateUsername(ctx context.Context, id uuid.UUID, username string) (domain.User, error) {
+	const q = `
+		UPDATE users
+		SET username = $2, updated_at = now()
+		WHERE id = $1
+		RETURNING id, username, password_hash, role, created_at, updated_at`
+
+	var updated domain.User
+	err := r.pool.QueryRow(ctx, q, id, username).Scan(
+		&updated.ID,
+		&updated.Username,
+		&updated.PasswordHash,
+		&updated.Role,
+		&updated.CreatedAt,
+		&updated.UpdatedAt,
+	)
+	if err != nil {
+		return domain.User{}, mapPGError(err, "update username")
+	}
+	return updated, nil
+}

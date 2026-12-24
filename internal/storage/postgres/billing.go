@@ -34,6 +34,9 @@ var (
 
 	//go:embed queries/billing/delete_invoice.sql
 	queryDeleteInvoice string
+
+	//go:embed queries/billing/monthly_traffic_by_year.sql
+	queryMonthlyTrafficByYear string
 )
 
 // InvoiceCalculator вычисляет показатели счёта по тарифу и объёму трафика в байтах.
@@ -253,4 +256,29 @@ func (r *BillingRepository) DeleteInvoice(ctx context.Context, id uuid.UUID) err
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// MonthlyTrafficByYear возвращает помесячное распределение трафика (1..12) за год с разбивкой по типам абонентов.
+func (r *BillingRepository) MonthlyTrafficByYear(ctx context.Context, year int) ([]domain.MonthlyTrafficPoint, error) {
+	yearStart := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	yearEnd := yearStart.AddDate(1, 0, 0)
+
+	rows, err := r.pool.Query(ctx, queryMonthlyTrafficByYear, yearStart, yearEnd)
+	if err != nil {
+		return nil, mapPGError(err, "query monthly traffic by year")
+	}
+	defer rows.Close()
+
+	result := make([]domain.MonthlyTrafficPoint, 0, 12)
+	for rows.Next() {
+		var p domain.MonthlyTrafficPoint
+		if err := rows.Scan(&p.Month, &p.LegalGB, &p.IndividualGB, &p.TotalGB); err != nil {
+			return nil, mapPGError(err, "scan monthly traffic point")
+		}
+		result = append(result, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapPGError(err, "iterate monthly traffic points")
+	}
+	return result, nil
 }
